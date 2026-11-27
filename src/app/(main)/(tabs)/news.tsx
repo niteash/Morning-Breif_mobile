@@ -11,6 +11,7 @@ import { usePagedResource } from '../../../hooks/usePagedResource';
 import { usePalette, usePreferences } from '../../../features/preferences/PreferencesProvider';
 import { getMyCategories } from '../../../services/userApi';
 import { MotionPressable, Reveal } from '../../../components/ui/Motion';
+import NayThitBannerAd from '../../../components/ads/NayThitBannerAd';
 export default function NewsScreen() {
   const colors = usePalette(), { language } = usePreferences();
   const [category, setCategory] = useState<string>(), [input, setInput] = useState(''), [query, setQuery] = useState('');
@@ -50,6 +51,7 @@ export default function NewsScreen() {
     {!query && !category ? <><Type variant="label">ယခု ရွေးချယ်ထားသော သတင်းများ</Type><Notice message={ranked.error} retry={() => void ranked.refresh()} />
       {visibleRanked.map(group => <View key={group.category.id} style={{ gap: 12 }}><Type variant="label">{language === 'my' ? group.category.name_my : group.category.name_en}</Type>{group.stories.slice(0, 2).map(article => <ArticleCard key={article.id} article={article} compact />)}</View>)}
     </> : null}
+    <NayThitBannerAd />
     <Type variant="label">နောက်ဆုံးရရှိသော သတင်းများ</Type>
     <Notice message={latest.error} retry={() => void latest.refresh()} />
     {latest.loading && !latest.loaded ? <Skeleton /> : null}

@@ -7,6 +7,7 @@ import { TrialStatus } from '../../../components/TrialStatus';
 import { AccountSettings } from '../../../components/AccountSettings';
 import { ProfileSettings } from '../../../components/ProfileSettings';
 import { useAccountId } from '../../../components/AuthGate';
+import PrivacyChoicesButton from '../../../components/ads/PrivacyChoicesButton';
 import { registerForPushNotifications, signOutWithPushCleanup } from '../../../lib/pushNotifications';
 import { getListeningSummary, updateMyPreferences } from '../../../services/userApi';
 import { useBriefing } from '../../../features/playback/PlaybackProvider';
@@ -150,6 +151,7 @@ export default function SettingsScreen() {
         <SettingsRow icon="◇" title="စမ်းသပ်ခွင့် အခြေအနေ" detail="အသံပြင်ဆင်ခွင့်နှင့် သက်တမ်း" onPress={() => open('trial')} />
         <SettingsRow icon="⌾" title="အကောင့်နှင့် လုံခြုံရေး" detail="Google၊ အီးမေးလ်နှင့် အကောင့်ထွက်ရန်" onPress={() => open('account')} />
         <SettingsRow icon="§" title="ဥပဒေနှင့် အကူအညီ" detail="Privacy၊ Terms၊ Support နှင့် အကောင့်ဖျက်သိမ်းမှု" onPress={() => router.push('/legal')} last />
+        <PrivacyChoicesButton />
       </SettingsGroup>
       <Type variant="muted" style={styles.footer}>နေ့သစ် · YOUR PERSONAL NEWS APP</Type>
     </Screen>;
