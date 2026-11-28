@@ -41,6 +41,8 @@ feature before release.
   runtime configuration access, not repository defaults.
 - [ ] Configure a stable HTTPS production API and verify it targets only production Supabase.
 - [ ] Configure production service secrets privately and rotate anything ever exposed.
+- [ ] Configure and load-test shared edge/runtime rate limits for auth-adjacent reads,
+  operator routes, billing webhooks, and mutation endpoints.
 - [ ] Configure alerting, structured-log retention, error reporting, and stuck-job response.
 
 ## Website and legal
