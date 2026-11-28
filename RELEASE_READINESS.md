@@ -40,6 +40,9 @@ See [RELEASE_BLOCKERS.md](RELEASE_BLOCKERS.md) for closure evidence and owner ac
 - Staging API root, `/health`, and `/health/ready` returned healthy/ready. Runtime output
   reported scheduler, deletion worker, push delivery, RSS ingestion, generation worker,
   and retention worker disabled.
+- Supabase reported staging `ACTIVE_HEALTHY` on PostgreSQL 17.11; its ledger still ends at
+  `20261125151816`, proving the Stage 18 migration has not been applied. Health advisors
+  are clear. The security advisor reports leaked-password protection disabled.
 - Existing ready staging briefings for 23–25 November 2026 were preserved by the prior
   read-only database verification. This release review made no database writes.
 
@@ -98,6 +101,9 @@ or deployed by this review.
 - Staging apply: **not performed**.
 - Production migration state: **unverified**; production credentials were not used.
 - Backup/PITR/restore readiness: **unverified and blocking**.
+- Supabase security advisor: leaked-password protection is disabled. Nine service-only
+  tables are informationally reported as RLS-with-no-policy; this is the intended
+  deny-by-default pattern and must remain service-role-only.
 
 Follow `backend/migrations/MIGRATION_WORKFLOW.md` and
 `backend/migrations/STAGE18_STAGING_DEPLOYMENT_PLAN.md`; never use migration repair to

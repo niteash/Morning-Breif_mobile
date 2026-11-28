@@ -43,6 +43,7 @@ feature before release.
 - [ ] Configure production service secrets privately and rotate anything ever exposed.
 - [ ] Configure and load-test shared edge/runtime rate limits for auth-adjacent reads,
   operator routes, billing webhooks, and mutation endpoints.
+- [ ] Enable and test Supabase Auth leaked-password protection in the verified projects.
 - [ ] Configure alerting, structured-log retention, error reporting, and stuck-job response.
 
 ## Website and legal
