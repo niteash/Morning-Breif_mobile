@@ -70,4 +70,6 @@ test('provider has one consent initializer and reset is manual-only', () => {
   assert.match(provider, /resetConsentForTesting = useCallback/);
   assert.match(provider, /debugGeography: AdsConsentDebugGeography\.EEA/);
   assert.match(provider, /testDeviceIdentifiers: \[UMP_DEBUG_CONFIG\.testDeviceId\]/);
+  assert.match(provider, /if \(!consentInitializationStartedRef\.current\)/);
+  assert.match(provider, /if \(!mobileAdsInitializationRef\.current\)/);
 });

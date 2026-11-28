@@ -33,6 +33,12 @@ function adMobPlugins(config) {
   ) === 'react-native-google-mobile-ads');
 }
 
+function quickCryptoPlugins(config) {
+  return config.plugins.filter(plugin => (
+    Array.isArray(plugin) ? plugin[0] : plugin
+  ) === 'react-native-quick-crypto');
+}
+
 function withEnvironment(values, run) {
   const previous = Object.fromEntries(names.map(name => [name, process.env[name]]));
   for (const name of names) delete process.env[name];
@@ -74,6 +80,8 @@ test('live ads are disabled by default and the effective config has one AdMob pl
     ...base,
     plugins: [
       'expo-router',
+      'react-native-quick-crypto',
+      ['react-native-quick-crypto', {}],
       'react-native-google-mobile-ads',
       ['react-native-google-mobile-ads', { androidAppId: 'duplicate' }],
     ],
@@ -87,6 +95,7 @@ test('live ads are disabled by default and the effective config has one AdMob pl
   assert.equal(result.android.googleServicesFile, '/run/secrets/google-services.json');
   assert.equal(plugins.length, 1);
   assert.equal(plugins[0][1].androidAppId, defaultAndroidAdMobAppId);
+  assert.equal(quickCryptoPlugins(result).length, 1);
   assert.ok(result.plugins.includes('expo-router'));
 });
 

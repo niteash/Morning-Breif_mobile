@@ -103,11 +103,14 @@ module.exports = ({ config }) => {
     }
   }
 
-  // Remove existing AdMob plugin entries to prevent duplicates.
+  // Remove managed plugin entries before adding exactly one of each.
   const existingPlugins = (config.plugins || []).filter((plugin) => {
     const pluginName = Array.isArray(plugin) ? plugin[0] : plugin;
 
-    return pluginName !== "react-native-google-mobile-ads";
+    return ![
+      "react-native-google-mobile-ads",
+      "react-native-quick-crypto",
+    ].includes(pluginName);
   });
 
   return {
@@ -115,6 +118,8 @@ module.exports = ({ config }) => {
 
     plugins: [
       ...existingPlugins,
+
+      "react-native-quick-crypto",
 
       [
         "react-native-google-mobile-ads",
