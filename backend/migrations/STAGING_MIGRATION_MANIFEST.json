@@ -1,0 +1,193 @@
+{
+  "schema_version": 1,
+  "environment": "staging",
+  "project_name": "morning-brief-staging",
+  "project_ref": "wwtntxknfjagdjdgiaxu",
+  "postgres_version": "17.11.0.018",
+  "inspected_on": "2026-11-28",
+  "last_applied_version": "20261125151816",
+  "hash_method": "SHA-256 of the single statement stored in supabase_migrations.schema_migrations.statements[1], compared byte-for-byte with the local file",
+  "authoritative_future_directory": "backend/migrations",
+  "deployment_method": "reviewed Supabase connector apply_migration operation with explicit approval",
+  "entries": [
+    {
+      "hosted_version": "20261108134617",
+      "hosted_name": "staging_source_schema",
+      "hosted_sha256": "27c34d52b6d84e90b77448c732f10330d5fb8d345385c0495bf649afd1920935",
+      "local_path": "backend/migrations/20261108134546_staging_source_schema.sql",
+      "local_sha256": "27c34d52b6d84e90b77448c732f10330d5fb8d345385c0495bf649afd1920935",
+      "verification": "exact_match"
+    },
+    {
+      "hosted_version": "20261108134745",
+      "hosted_name": "reliable_writes",
+      "hosted_sha256": "bced4e80639834577d0f10fbb5ce72f5f4e7009921f891b77196c90555cb3cec",
+      "local_path": "backend/migrations/001_reliable_writes.sql",
+      "local_sha256": "6a362ad37e2753ccb6a42a49e84772b3f2ab76cd7d64a1dd4ec1c344ea232d40",
+      "verification": "hash_mismatch"
+    },
+    {
+      "hosted_version": "20261108134945",
+      "hosted_name": "staging_policy_indexes",
+      "hosted_sha256": "27b524e53c2c3e410ac0f97968bfe162ec6d62394bae4fc9f2c927332d65276e",
+      "local_path": "backend/migrations/20261108134859_staging_policy_indexes.sql",
+      "local_sha256": "27b524e53c2c3e410ac0f97968bfe162ec6d62394bae4fc9f2c927332d65276e",
+      "verification": "exact_match"
+    },
+    {
+      "hosted_version": "20261109024635",
+      "hosted_name": "durable_notification_delivery",
+      "hosted_sha256": "d12ae3d7f556bdcdca7aea9b32d5e326156c71e82993a3af3b7661eb1176dc19",
+      "local_path": "backend/migrations/20261109024013_durable_notification_delivery.sql",
+      "local_sha256": "d12ae3d7f556bdcdca7aea9b32d5e326156c71e82993a3af3b7661eb1176dc19",
+      "verification": "exact_match"
+    },
+    {
+      "hosted_version": "20261113173531",
+      "hosted_name": "recoverable_account_deletion",
+      "hosted_sha256": "a5a8b9deb0721b2a11509dfdf62430f3b4b4ab89615d55d7b09e3c71cec87de1",
+      "local_path": "backend/migrations/20261109025525_recoverable_account_deletion.sql",
+      "local_sha256": "a5a8b9deb0721b2a11509dfdf62430f3b4b4ab89615d55d7b09e3c71cec87de1",
+      "verification": "exact_match"
+    },
+    {
+      "hosted_version": "20261113173842",
+      "hosted_name": "private_account_availability",
+      "hosted_sha256": "a8b577af38f96f298729778ce6f5d19cd5a7b62994f88d02d04da35b2818ea8f",
+      "local_path": "backend/migrations/20261113173705_private_account_availability.sql",
+      "local_sha256": "a8b577af38f96f298729778ce6f5d19cd5a7b62994f88d02d04da35b2818ea8f",
+      "verification": "exact_match"
+    },
+    {
+      "hosted_version": "20261114180421",
+      "hosted_name": "account_trial",
+      "hosted_sha256": "00855ac08a2a7cc0ad2c7260ecc42df8ae0f79d7c5124ecb5c5eb0003ea95e4c",
+      "local_path": "backend/migrations/20261114063822_account_trial.sql",
+      "local_sha256": "cbda77133af926832f5213a4d0857149b4ce952b430caac34b2f6ce63db3d60b",
+      "verification": "hash_mismatch"
+    },
+    {
+      "hosted_version": "20261121050624",
+      "hosted_name": "add_article_bookmarks",
+      "hosted_sha256": "ee29f3b02c361ae1db4bc5eebb1ea007af8cdc204c13678fab697192f914133d",
+      "local_path": "backend/migrations/20261121050624_add_article_bookmarks.sql",
+      "local_sha256": "f4a5d0a3df072d0ddf88e6ee54c899c82099c588c11e467fe5a065f927c62d8b",
+      "verification": "hash_mismatch"
+    },
+    {
+      "hosted_version": "20261121054329",
+      "hosted_name": "automatic_briefing_preferences",
+      "hosted_sha256": "6bcb358924f5faed8d7732ed1387b15d0cad2cc8f4c0797138e85b9708557f78",
+      "local_path": "backend/migrations/20261121054329_automatic_briefing_preferences.sql",
+      "local_sha256": "03d967abf0d0b7bcb7a0f37e831850a99c1e324c7aba67ad4ce3034ce114adda",
+      "verification": "hash_mismatch"
+    },
+    {
+      "hosted_version": "20261122035734",
+      "hosted_name": "product_experience",
+      "hosted_sha256": "a0688e5865f3e7e5c251a843c1f90677dfccb3d632972e1dd1c2caa89f183974",
+      "local_path": "backend/migrations/20261122090000_product_experience.sql",
+      "local_sha256": "378831d72147e2aee785d4aa4981d3d8f16dd696fe646145d2ca41cb9a8458b7",
+      "verification": "hash_mismatch"
+    },
+    {
+      "hosted_version": "20261122040141",
+      "hosted_name": "product_experience_indexes",
+      "hosted_sha256": "c37264c95ef3333d83af7a936d53500f438472e334fcf470adf8d52cf0e0c3b5",
+      "local_path": "backend/migrations/20261122091000_product_experience_indexes.sql",
+      "local_sha256": "b0d05eadba893000bdba7730aef0c6e79b7152e36fc12a6466618864300bcdef",
+      "verification": "hash_mismatch"
+    },
+    {
+      "hosted_version": "20261122040236",
+      "hosted_name": "secure_generation_enqueue",
+      "hosted_sha256": "994b0318f35a6c40935fa24273d8465bd50e46ea1393222421d9c31be5316c77",
+      "local_path": "backend/migrations/20261122092000_secure_generation_enqueue.sql",
+      "local_sha256": "27c5f36433b5567ec188beb8267d885b59333501377b8dc125c507ef2ae6f6d2",
+      "verification": "hash_mismatch"
+    },
+    {
+      "hosted_version": "20261122040658",
+      "hosted_name": "breaking_news_delivery",
+      "hosted_sha256": "e76d9f6a069deb46c9cf1f301bdddfe870b914f4c8892dcb0a58e5fd5d25899f",
+      "local_path": "backend/migrations/20261122093000_breaking_news_delivery.sql",
+      "local_sha256": "e76d9f6a069deb46c9cf1f301bdddfe870b914f4c8892dcb0a58e5fd5d25899f",
+      "verification": "exact_match"
+    },
+    {
+      "hosted_version": "20261122040817",
+      "hosted_name": "service_only_generation_enqueue",
+      "hosted_sha256": "fd052676bf6c38b377f0194ff55ba819f6ae81d5f258fa31b26487e75a1fa6f0",
+      "local_path": "backend/migrations/20261122094000_service_only_generation_enqueue.sql",
+      "local_sha256": "0c5692b477904f81b8591c3f583ce6606eac695c7d1efe47783753ca296a2857",
+      "verification": "hash_mismatch"
+    },
+    {
+      "hosted_version": "20261122041011",
+      "hosted_name": "premium_generation_priority",
+      "hosted_sha256": "92a677acd279b4ca47f4053150974f99e7dcaad9cbbc1f6b7ce7fa1e64b075ea",
+      "local_path": "backend/migrations/20261122095000_premium_generation_priority.sql",
+      "local_sha256": "92a677acd279b4ca47f4053150974f99e7dcaad9cbbc1f6b7ce7fa1e64b075ea",
+      "verification": "exact_match"
+    },
+    {
+      "hosted_version": "20261122195912",
+      "hosted_name": "production_hardening",
+      "hosted_sha256": "7010e227ec824d0b33e8a18608da84875fdbe27f28db3346f673c80b4c7dff82",
+      "local_path": "backend/migrations/20261122195153_production_hardening.sql",
+      "local_sha256": "7010e227ec824d0b33e8a18608da84875fdbe27f28db3346f673c80b4c7dff82",
+      "verification": "exact_match"
+    },
+    {
+      "hosted_version": "20261122195943",
+      "hosted_name": "pronunciation_report_briefing_index",
+      "hosted_sha256": "9125d9f474e1a9280b3ef96d862122d5f2cdb4a434b1e0af0ae56ba656daa835",
+      "local_path": "backend/migrations/20261122200400_pronunciation_report_briefing_index.sql",
+      "local_sha256": "a7e3e6a94ca774e1b286715204bfcd3a9b989bf05be935027171c30b24bace5e",
+      "verification": "hash_mismatch"
+    },
+    {
+      "hosted_version": "20261122204844",
+      "hosted_name": "add_crypto_psychology_horoscope_categories",
+      "hosted_sha256": "843814601eb476860ddf5ac50dd8f2bdfb834eb3eb2f9b371c2247ba3ccc6bdc",
+      "local_path": "backend/supabase/migrations/20261122204532_add_crypto_psychology_horoscope_categories.sql",
+      "local_sha256": "118f5b1de98012511ffca440e4ab7c539d6792e60842a9da9d402b16912977b8",
+      "verification": "hash_mismatch"
+    },
+    {
+      "hosted_version": "20261123100808",
+      "hosted_name": "final_release_operations_and_personalization",
+      "hosted_sha256": "775fc8ba13bf19d0c5c6a51f073a52994ffebf91fc01163be9ce52914727062d",
+      "local_path": "backend/supabase/migrations/20261123100428_final_release_operations_and_personalization.sql",
+      "local_sha256": "b47068a9c2aba67c7f078f15fd8aadd83ae87c48c7e39959a440e9f362141205",
+      "verification": "hash_mismatch"
+    },
+    {
+      "hosted_version": "20261125151816",
+      "hosted_name": "stage7c_cancel_stale_briefing_request",
+      "hosted_sha256": "8bc51381cf79e72807ba6b2356e8877b7da733ad5667ea4088d84b201f4ff530",
+      "local_path": "backend/schema_proposals/cancel_stale_briefing_request.sql",
+      "local_sha256": "8bc51381cf79e72807ba6b2356e8877b7da733ad5667ea4088d84b201f4ff530",
+      "verification": "exact_match"
+    }
+  ],
+  "unrecorded_schema_artifacts": [
+    {
+      "name": "add_user_profile_fields_and_avatars",
+      "local_path": "backend/supabase/migrations/20261121174948_add_user_profile_fields_and_avatars.sql",
+      "local_sha256": "803abae8b9ad3fd9f4bd14adb79d51cb98a0975daa6b3226cea9b9e80faebded",
+      "verification": "catalog_equivalent_deployed_sql_unverified",
+      "note": "Columns, constraints, private bucket configuration and four policy definitions exist on staging, but no hosted migration version records their applied SQL."
+    }
+  ],
+  "proposed_migrations": [
+    {
+      "local_version": "20261128113136",
+      "name": "account_deletion_storage_hardening",
+      "local_path": "backend/migrations/20261128113136_account_deletion_storage_hardening.sql",
+      "local_sha256": "062c84f454fb21bdfc0c05c5838246b4f8c75f918d0700b5a2681167a91c6413",
+      "verification": "reviewed_not_applied",
+      "required_hosted_predecessor": "20261125151816"
+    }
+  ]
+}

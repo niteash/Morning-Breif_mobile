@@ -148,6 +148,28 @@ reviewed operator retry preserving user_id/requested_at. The operator-only
 without accepting user IDs. Alert deployment remains external. Objects owned in other buckets intentionally
 block Auth deletion rather than being deleted indiscriminately.
 
+Stage 18 adds a review-only hardening proposal at
+`schema_proposals/20261128_account_deletion_storage_hardening.sql`. Until that
+proposal is reviewed, migrated, and verified on disposable staging, the deployed
+worker does **not** clean the newer private `profile-images` bucket or use it in
+the completion predicate. The proposal also fences stale JWT access to that
+bucket, cancels account-owned generation/notification queue rows, verifies all
+current Auth-cascaded application tables, and clears `billing_events.app_user_id`
+without deleting the bounded operational event row.
+
+The configured retention defaults are operational settings, not legal promises:
+terminal generation requests and notifications default to 30 days, billing
+events to 90 days, and failed deletion jobs to 30 days. The current deployed
+retention function can remove an old failed marker without proving deletion,
+which could reactivate an Auth user; do not enable it until the Stage 18 guard is
+applied. The proposal retains the marker unless Auth is absent and the approved
+storage namespaces and billing identifier are clear. The scheduler runs only
+when `RETENTION_WORKER_ENABLED=true`; repository configuration and documentation
+do not prove that it is enabled in any hosted environment. Auth
+audit logs, Supabase/provider backups, RevenueCat records, already delivered push
+messages, and audio copied outside the app are controlled outside this worker and
+require a separately approved retention policy.
+
 Successful regeneration now removes the superseded audio object after the new database
 commit. Ambiguous uploads whose process crashes during completion still require a
 storage inventory reconciliation run; deleting them immediately could remove an object

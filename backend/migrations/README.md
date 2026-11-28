@@ -153,3 +153,18 @@ receives HTTP 200 for entitlement status, without generation access or a trial g
 See [TRIAL_STAGING_PLAN.md](TRIAL_STAGING_PLAN.md) for checksum, fresh preflight, backup
 coverage, permissions, actual phone result and rollback limitations. Public claims remain
 disabled. Do not reapply the SQL or run a claim to verify this rollout.
+
+## Canonical workflow and Stage 18 reconciliation — 2026-11-28
+
+Future connector-managed migrations live only in this directory. See
+[`MIGRATION_WORKFLOW.md`](MIGRATION_WORKFLOW.md) for the lifecycle and
+[`STAGING_MIGRATION_MANIFEST.json`](STAGING_MIGRATION_MANIFEST.json) for the complete
+20-version staging mapping and byte hashes. Historical files in `../supabase/migrations`
+remain immutable evidence and are not a second future migration stream.
+
+The reviewed but unapplied Stage 18 artifact is
+`20261128113136_account_deletion_storage_hardening.sql`, SHA-256
+`062c84f454fb21bdfc0c05c5838246b4f8c75f918d0700b5a2681167a91c6413`. Its required
+hosted predecessor is `20261125151816`. It must not be applied without separate approval;
+the controlled procedure is in
+[`STAGE18_STAGING_DEPLOYMENT_PLAN.md`](STAGE18_STAGING_DEPLOYMENT_PLAN.md).
