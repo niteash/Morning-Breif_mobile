@@ -86,6 +86,15 @@ async def revenuecat_webhook(
             'event_id': event_id, 'event_type': event_type,
             'app_user_id': user_id, 'environment': environment,
         }).execute()
+        # A database trigger clears app_user_id when deletion is pending (or
+        # Auth is already gone). Read the committed value back instead of
+        # scheduling from the untrusted webhook payload, so a late event cannot
+        # refresh entitlements for an account being deleted.
+        persisted = (admin_supabase.table('billing_events').select('app_user_id')
+                     .eq('event_id', event_id).limit(1).execute().data or [])
+        if len(persisted) != 1:
+            raise RuntimeError('Billing event persistence could not be verified')
+        user_id = persisted[0].get('app_user_id')
     except Exception as error:
         logger.warning('Billing webhook persistence failed: error_type=%s', type(error).__name__)
         raise HTTPException(status_code=503, detail='Billing event could not be persisted') from None

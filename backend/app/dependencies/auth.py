@@ -143,7 +143,16 @@ def _log_auth_failure(request_id: str, route: str, category: str, expiry: str, e
 
 
 def _cache_account_status(cache: dict, loop, user_id: str, active: bool) -> None:
-    cache[user_id] = (loop.time() + ACCOUNT_ACTIVE_CACHE_TTL_SECONDS, active)
+    # Never cache a positive result. A deletion marker may be committed by a
+    # different API worker immediately after this check, and protected routes
+    # commonly use the service-role client after authentication. Rechecking on
+    # every later request is therefore the cross-worker deletion fence. A
+    # negative result is safe to cache because deletion is intentionally
+    # irreversible through the user-facing workflow.
+    if active:
+        cache.pop(user_id, None)
+        return
+    cache[user_id] = (loop.time() + ACCOUNT_ACTIVE_CACHE_TTL_SECONDS, False)
     if len(cache) <= MAX_CACHED_ACCOUNT_CHECKS:
         return
     now = loop.time()

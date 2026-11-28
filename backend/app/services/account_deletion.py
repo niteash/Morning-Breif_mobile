@@ -8,6 +8,11 @@ from app.lib.supabase import admin_supabase
 
 logger = logging.getLogger(__name__)
 
+STORAGE_TARGETS = (
+    ('briefings', 'deletion_object_paths'),
+    ('profile-images', 'deletion_profile_image_paths'),
+)
+
 
 def account_is_active(user_id: str) -> bool:
     result = admin_supabase.rpc('account_is_active', {'p_user_id': user_id}).execute().data
@@ -37,11 +42,11 @@ def _ignore_missing_user(operation):
             raise
 
 
-def clean_audio(job: dict) -> None:
+def clean_storage_bucket(job: dict, bucket: str, inventory_rpc: str) -> None:
     user_id = str(UUID(job['user_id']))
     params = {'p_user_id': user_id, 'p_lease_token': job['lease_token']}
     for _ in range(20):
-        paths = admin_supabase.rpc('deletion_object_paths', params).execute().data
+        paths = admin_supabase.rpc(inventory_rpc, params).execute().data
         if not isinstance(paths, list):
             raise RuntimeError('Invalid deletion inventory')
         if not paths:
@@ -50,8 +55,13 @@ def clean_audio(job: dict) -> None:
                or any(part in ('', '.', '..') for part in path.split('/')) for path in paths):
             raise RuntimeError('Unsafe deletion inventory')
         # Storage API deletes the object bytes and metadata together. Never SQL-delete storage.objects.
-        admin_supabase.storage.from_('briefings').remove(paths)
-    raise RuntimeError('More audio remains; cleanup will continue on a later attempt')
+        admin_supabase.storage.from_(bucket).remove(paths)
+    raise RuntimeError('More storage objects remain; cleanup will continue on a later attempt')
+
+
+def clean_account_storage(job: dict) -> None:
+    for bucket, inventory_rpc in STORAGE_TARGETS:
+        clean_storage_bucket(job, bucket, inventory_rpc)
 
 
 def process_one_deletion() -> bool:
@@ -61,10 +71,16 @@ def process_one_deletion() -> bool:
     params = {'p_user_id': job['user_id'], 'p_lease_token': job['lease_token']}
     try:
         _ignore_missing_user(lambda: admin_supabase.auth.admin.update_user_by_id(job['user_id'], {'ban_duration': '876000h'}))
-        clean_audio(job)
+        clean_account_storage(job)
         _ignore_missing_user(lambda: admin_supabase.auth.admin.delete_user(job['user_id']))
         # Sweep again after Auth deletion; the upload path also checks before and after upload.
-        clean_audio(job)
+        clean_account_storage(job)
+        # RevenueCat delivery is asynchronous. Re-anonymize under the same
+        # deletion lease immediately before completion; the database trigger
+        # independently anonymizes events that arrive after this point.
+        anonymized = admin_supabase.rpc('anonymize_deletion_billing_events', params).execute().data
+        if isinstance(anonymized, bool) or not isinstance(anonymized, int) or anonymized < 0:
+            raise RuntimeError('Invalid billing anonymization response')
         accepted = admin_supabase.rpc('finish_account_deletion', {**params, 'p_success': True}).execute().data
         if accepted is not True:
             raise RuntimeError('Deletion lease was superseded')
