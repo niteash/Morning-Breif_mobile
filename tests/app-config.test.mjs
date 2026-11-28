@@ -11,6 +11,7 @@ const names = [
   'EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY', 'EXPO_PUBLIC_REVENUECAT_ENTITLEMENT_ID',
   'GOOGLE_SERVICES_JSON', 'EXPO_PUBLIC_ADMOB_LIVE_ENABLED', 'ADMOB_ANDROID_APP_ID',
   'ADMOB_IOS_APP_ID', 'EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID',
+  'EXPO_PUBLIC_ADMOB_TEST_EEA', 'EXPO_PUBLIC_ADMOB_UMP_TEST_DEVICE_ID',
 ];
 
 const productionEnvironment = {
@@ -107,4 +108,23 @@ test('enabled production ads require real AdMob identifiers', () => {
   const plugins = adMobPlugins(result);
   assert.equal(plugins.length, 1);
   assert.equal(plugins[0][1].androidAppId, 'ca-app-pub-real~app');
+});
+
+test('production Android config rejects UMP debug settings', () => {
+  assert.throws(
+    () => withEnvironment({
+      ...productionEnvironment,
+      EXPO_PUBLIC_ADMOB_TEST_EEA: 'true',
+      EXPO_PUBLIC_ADMOB_UMP_TEST_DEVICE_ID: '0123456789ABCDEF0123456789ABCDEF',
+    }, () => configure({ config: base })),
+    /forbidden in production builds/,
+  );
+
+  assert.throws(
+    () => withEnvironment({
+      ...productionEnvironment,
+      EXPO_PUBLIC_ADMOB_UMP_TEST_DEVICE_ID: '0123456789ABCDEF0123456789ABCDEF',
+    }, () => configure({ config: base })),
+    /forbidden in production builds/,
+  );
 });

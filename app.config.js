@@ -20,6 +20,10 @@ module.exports = ({ config }) => {
 
   // Live advertising is disabled by default.
   const adsEnabled = process.env.EXPO_PUBLIC_ADMOB_LIVE_ENABLED === "true";
+  const umpEeaTestEnabled =
+    process.env.EXPO_PUBLIC_ADMOB_TEST_EEA === "true";
+  const umpTestDeviceId =
+    process.env.EXPO_PUBLIC_ADMOB_UMP_TEST_DEVICE_ID?.trim();
 
   // NayThit's real Android AdMob App ID.
   // This can be used with Google's test ad units during development.
@@ -34,6 +38,12 @@ module.exports = ({ config }) => {
 
   // Existing production configuration safeguards.
   if (productionAndroid) {
+    if (umpEeaTestEnabled || umpTestDeviceId) {
+      throw new Error(
+        "UMP debug geography and test-device IDs are forbidden in production builds",
+      );
+    }
+
     const parsed = new URL(apiUrl);
 
     const blocked =
