@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "morning-brief",
+    "name": "NayThit",
     "slug": "morning-brief",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -24,6 +24,9 @@
         "android.permission.MODIFY_AUDIO_SETTINGS",
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+      ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO"
       ]
     },
     "web": {
@@ -60,7 +63,9 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow Morning Brief to choose a profile photo."
+          "photosPermission": "Allow NayThit to choose a profile photo.",
+          "cameraPermission": false,
+          "microphonePermission": false
         }
       ]
     ],

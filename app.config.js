@@ -51,6 +51,7 @@ module.exports = ({ config }) => {
       ["localhost", "127.0.0.1"].includes(parsed.hostname) ||
       parsed.hostname.endsWith(".trycloudflare.com") ||
       parsed.hostname.endsWith(".ngrok-free.app") ||
+      parsed.hostname.endsWith(".example") ||
       parsed.hostname === "api.example.com";
 
     if (blocked) {
@@ -59,10 +60,22 @@ module.exports = ({ config }) => {
       );
     }
 
-    requiredProductionValue(
+    const supabaseUrl = requiredProductionValue(
       "EXPO_PUBLIC_SUPABASE_URL",
       process.env.EXPO_PUBLIC_SUPABASE_URL,
     );
+
+    const parsedSupabase = new URL(supabaseUrl);
+    if (
+      parsedSupabase.protocol !== "https:" ||
+      !parsedSupabase.hostname.endsWith(".supabase.co") ||
+      parsedSupabase.hostname === "wwtntxknfjagdjdgiaxu.supabase.co" ||
+      parsedSupabase.hostname === "project.supabase.co"
+    ) {
+      throw new Error(
+        "Production EXPO_PUBLIC_SUPABASE_URL must target the approved production Supabase project",
+      );
+    }
 
     requiredProductionValue(
       "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
@@ -83,6 +96,21 @@ module.exports = ({ config }) => {
       "GOOGLE_SERVICES_JSON",
       process.env.GOOGLE_SERVICES_JSON,
     );
+
+    const legalBaseUrl = requiredProductionValue(
+      "EXPO_PUBLIC_LEGAL_BASE_URL",
+      process.env.EXPO_PUBLIC_LEGAL_BASE_URL,
+    );
+    const parsedLegal = new URL(legalBaseUrl);
+    if (
+      parsedLegal.protocol !== "https:" ||
+      parsedLegal.hostname !== "naythitofficialapp.vercel.app" ||
+      parsedLegal.pathname.replace(/\/$/, "") !== ""
+    ) {
+      throw new Error(
+        "Production EXPO_PUBLIC_LEGAL_BASE_URL must use the approved NayThit website root",
+      );
+    }
 
     // Real ad configuration is required only when
     // live ads are explicitly enabled.
