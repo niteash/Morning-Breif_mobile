@@ -1,117 +1,168 @@
-> Current development update: see `RUNNING.md` for startup commands. Category writes
-> and generation require `backend/migrations/001_reliable_writes.sql`, now applied and
-> database-tested on `morning-brief-staging` only. Production is unchanged. Migration and
-> backend must be deployed together. Staging runtime/provider/device acceptance remains
-> required; see `backend/migrations/STAGING_REPORT.md` for verified scope.
+# NayThit 1.0 release readiness
 
-# Release readiness
+Last reviewed: 28 November 2026
 
-**Not approved for production release.** See `DEVELOPMENT_PLAN.md` for verified
-milestones and unfinished work. No release was built, signed, submitted or deployed.
+## Decision
 
-Latest whole-project review: [APPLICATION_AUDIT.md](APPLICATION_AUDIT.md).
-Approved staging Auth/API/private-storage smoke checks pass with disposable real
-email/password sessions. The product uses Google and email credentials; phone OTP/SMS is
-intentionally out of scope. Provider generation and native device flows remain open.
+**Android production launch: NO-GO.** The application is locally testable and the
+latest Android development build works on a physical device, but production
+infrastructure and store controls are not yet ready. No production AAB was created,
+uploaded, or submitted during this review.
 
-## Local development
+The blockers are operational rather than a reason to bypass safety checks:
 
-From this directory, select Node 22 (`nvm use` if available), then:
+- the EAS `production` environment has no configured variables;
+- the approved production API and separate production Supabase project have not been
+  identified and verified;
+- the Stage 18 migration is not installed on staging or production, and staging backup,
+  PITR, and restore-operator readiness are unverified;
+- the website compliance commit has not been deployed, so the public `/privacy` and
+  `/app-ads.txt` routes still return 404;
+- RevenueCat products, entitlement, Play Console linkage, webhook deployment, and live
+  purchase behavior are unverified;
+- production signing and Google Play Console eligibility/declarations are unverified.
 
-```sh
-npm ci
-npm run lint
-npm run typecheck
-npm test
-npx expo-doctor
-python3 -m venv .venv
-.venv/bin/python -m pip install -r backend/requirements-dev.txt
-cd backend
-../.venv/bin/python -m pytest -q
-../.venv/bin/python -m compileall -q app
-```
+See [RELEASE_BLOCKERS.md](RELEASE_BLOCKERS.md) for closure evidence and owner actions.
 
-Pytest collects only `backend/tests`; legacy provider scripts in `backend/test_*.py`
-may incur charges or write live data. The four safe news scripts run within pytest.
-Offline tests substitute dummy credentials and prohibit socket connections.
+## Verified release baseline
 
-Copy `.env.example` to `.env` and `backend/.env.example` to `backend/.env` locally.
-The mobile environment needs only the three `EXPO_PUBLIC_*` values. Keep service-role,
-Gemini, Azure and Firebase credentials exclusively on the backend. Do not paste keys
-into tickets or commit local environment files. Existing environment files were preserved.
+- Expo SDK 57 / React Native 0.86, Android package
+  `com.shwewinaung.morningbriefing.morning_briefing_app`, app version `1.0.0`.
+- Display name is `NayThit`; production builds reject localhost/tunnels, the staging
+  Supabase ref, missing public service configuration, and UMP test flags.
+- Android no longer requests `RECORD_AUDIO`; image selection is photo-library only.
+- Native WebCrypto loads before Supabase and Expo Router; PKCE S256 tests pass.
+- AdMob has one config plugin, uses Google's test banner in development, initializes UMP
+  once, and leaves live advertising disabled unless production explicitly opts in.
+- Account deletion has immediate API fencing, durable/recoverable jobs, Storage API
+  cleanup, billing-ID anonymization, and service-only recovery controls. The immutable
+  migration is committed but not hosted.
+- Staging API root, `/health`, and `/health/ready` returned healthy/ready. Runtime output
+  reported scheduler, deletion worker, push delivery, RSS ingestion, generation worker,
+  and retention worker disabled.
+- Existing ready staging briefings for 23–25 November 2026 were preserved by the prior
+  read-only database verification. This release review made no database writes.
 
-Start the API from `backend`:
+## Validation evidence
 
-```sh
-SCHEDULER_ENABLED=false ../.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-```
+| Gate | Result |
+|---|---|
+| Backend pytest | PASS — 423 tests |
+| Mobile Node tests | PASS — 83 tests |
+| TypeScript | PASS |
+| ESLint | PASS |
+| Expo dependency check | PASS |
+| Expo Doctor | PASS — 21/21 |
+| Android Metro export | PASS — 2,297 modules, 7.8 MB Hermes bundle |
+| Focused RSS/source-depth tests | PASS — 52 tests |
+| Website compliance/routing | PASS — 5 tests |
+| npm production dependency audit | PASS — 0 vulnerabilities |
+| Python dependency audit | BLOCKED — `pip-audit` was unavailable and installation did not complete |
+| Secret scan of new commits | PASS — no findings |
+| Full working-tree whitespace | BLOCKED by preserved unrelated whitespace in `backend/tests/test_rss_ingestion.py` |
+| Scoped commit whitespace | PASS |
+| Disposable PostgreSQL Stage 18 tests | PASS in Stage 18G; not repeated after documentation-only work |
 
-From the app directory use `npm start` with a development build. Configure a reachable
-API URL for the device; its localhost is different from your computer's localhost.
-Do not use a temporary tunnel URL for production.
+Warnings are limited to known dependency deprecations in Starlette/httpx, Supabase client
+timeout/verify options, and Firebase `Message.token`.
 
-## Deployment gates
+## Local release commits not pushed
 
-1. Staging schema, category seed, private bucket and separate backend runtime keys are
-   configured. Connect a distinct mobile staging build; existing mobile settings still
-   point to the original database and temporary API tunnel.
-2. Durable generation/atomic category SQL is verified on hosted staging, including RLS,
-   concurrent claims, fencing, quotas and cooldowns. Real email Auth and API/Storage
-   smoke tests passed through an ASGI client. Deployed HTTP/provider and running
-   multi-instance integration remain release gates.
-3. Keep `SCHEDULER_ENABLED=false` , `NEWS_INGESTION_ENABLED=false` and `PUSH_DELIVERY_ENABLED=false` in ordinary API
-   workers. One dedicated process may enable the selected jobs after staging acceptance.
-   ID-cursor pagination and bounded queueing are implemented and tested offline; delivery
-   uses four workers within a two-hour same-day catch-up window. Live capacity, downtime
-   recovery and real notification delivery remain gates. Durable retry is database-tested;
-   Firebase token/FID compatibility and native duplicate behavior remain unverified. See `backend/WORKERS.md`.
-4. Configure `INGESTION_OPERATOR_IDS` with authorized Supabase UUIDs in backend secrets.
-   Clients cannot supply arbitrary feed URLs or grant themselves operator access.
-5. Verify Google OAuth and email credential login, session restoration, password reset,
-   logged-out deep links and logout on real devices. Keep phone Auth disabled.
-6. Verify Gemini, Azure, private storage signing and FCM on staging; record costs,
-   failures and retry behavior. Set retention for superseded/orphaned audio objects.
-7. Resolve remaining dependency advisories without downgrading Expo blindly. Re-run
-   compatibility checks, Android export and a native build after dependency changes.
-8. Configure Play/RevenueCat products and server-validated entitlements before charging
-   users. Paywall remains a placeholder; `subscription_status` is not purchase proof.
-9. Supply EAS project access, Android Firebase configuration, signing credentials and
-   Play Console service account through private build settings. Decide final pricing,
-   support contact, privacy policy, retention and account-deletion workflow.
+The branch includes the following NayThit 1.0 release commits after the current remote:
 
-## Device acceptance evidence required
+| Commit | Purpose |
+|---|---|
+| `8e57564` | AdMob SDK and app-level UMP consent |
+| `3dffd1b` | AdMob banner and privacy choices UI |
+| `39f3af7` | AdMob configuration tests |
+| `a557ebf` | Development-only UMP EEA testing |
+| `37613ba` | Native WebCrypto and PKCE S256 |
+| `645ac50` | Account deletion and billing identity protection |
+| `556927e` | Reviewed account deletion migration and workflow |
+| `294d15d` | Account deletion regression tests |
+| `91356d3` | Android production configuration hardening |
+| `3ec2afe` | Richer approved RSS source context |
 
-- Google/email login succeeds; logged-out deep links redirect to login; app restart
-  restores a valid session; password reset and logout are verified.
-- Onboarding and settings persist categories and timezone/time; errors are actionable.
-- One combined MP3 per successful attempt; measured duration matches playback.
-- Play/pause, replay, ±15-second seeking, buffering and network recovery work.
-- Audio survives screen lock/background operation; lock-screen controls work. Playback
-  remains screen-owned, so navigation behavior must also be checked.
-- Expired signed URL refresh restores playback; no credentials/signed URLs in logs.
-- Notification permissions, foreground refresh, background taps, killed-app startup and
-  token rotation/logout behavior are checked. Cold-start notification routing is pending.
-- Delivery around UTC midnight, local midnight, DST, downtime and worker crashes is tested.
-- RLS blocks cross-user preferences, briefing reads/writes, tokens and storage access.
-- Monthly/yearly purchase, restore, cancellation, renewal and grace-period tests pass.
+The website repository has local commit `02cb4dc` for privacy, support, terms,
+account-deletion routing, and the verified `app-ads.txt` seller entry. Nothing was pushed
+or deployed by this review.
 
-## Verified scope
+## Database state
 
-Read-only Supabase table/column discovery, local offline tests, lint, typecheck,
-Expo Doctor, API health and Android bundle export
-are development evidence. They do not verify deployed schema, SMS delivery, provider
-credentials, Burmese narration quality, Android background behavior or billing.
+- Immutable migration:
+  `backend/migrations/20261128113136_account_deletion_storage_hardening.sql`
+- SHA-256: `062c84f454fb21bdfc0c05c5838246b4f8c75f918d0700b5a2681167a91c6413`
+- Required hosted predecessor: `20261125151816`
+- Staging project: `wwtntxknfjagdjdgiaxu`
+- Migration and reviewed proposal are byte-identical.
+- Staging apply: **not performed**.
+- Production migration state: **unverified**; production credentials were not used.
+- Backup/PITR/restore readiness: **unverified and blocking**.
 
-API references used: [Expo SDK 57 audio](https://docs.expo.dev/versions/v57.0.0/sdk/audio/)
-and [Supabase Google login](https://supabase.com/docs/guides/auth/social-login/auth-google).
+Follow `backend/migrations/MIGRATION_WORKFLOW.md` and
+`backend/migrations/STAGE18_STAGING_DEPLOYMENT_PLAN.md`; never use migration repair to
+hide historical differences.
 
-## Latest deletion milestone — 2026-11-13
+## End-to-end scenario matrix
 
-Account deletion is implemented and verified using disposable staging Auth/Storage users,
-plus offline and PostgreSQL tests. The mobile confirmation screen exports for Android but
-still needs device testing. Enable requests only after deploying and monitoring the cleanup
-worker; both flags remain off by default. All six migrations are required by this backend.
-Complete orphan/retention sweeps, failed-job recovery, public privacy/deletion documentation,
-real AI/TTS/FCM acceptance, subscriptions, hosting, signing and store submission.
-Staging currently also reports Auth leaked-password protection disabled; see the staging
-report. This is development progress, not production-release approval.
+`PASS` means actual execution evidence exists. Source inspection alone is not a pass.
+
+| # | Scenario | Status | Evidence / blocker |
+|---:|---|---|---|
+| 1 | New user installs NayThit | PASS | Updated development APK installed on physical Android |
+| 2 | Completes onboarding | BLOCKED | Needs recorded clean-device acceptance on release candidate |
+| 3 | Signs in using Google | PASS | Physical Android verification after native crypto change |
+| 4 | Chooses categories | BLOCKED | Source/tests exist; no recorded RC device run |
+| 5 | Receives personalized news | BLOCKED | Staging data/pipeline tested; no production RC run |
+| 6 | Opens original source | BLOCKED | UI implementation exists; device acceptance not recorded |
+| 7 | Plays audio briefing | PASS | Physical/staging flow previously exercised |
+| 8 | Downloads audio | BLOCKED | Automated storage tests pass; current RC device run required |
+| 9 | Uses offline playback | BLOCKED | Automated ownership/manifest tests pass; physical offline run required |
+| 10 | Updates profile | BLOCKED | Needs RC device and private image Storage acceptance |
+| 11 | Changes preferences | BLOCKED | Needs RC device acceptance |
+| 12 | Receives notification | BLOCKED | Push worker is intentionally disabled; FCM acceptance required |
+| 13 | Purchases/restores entitlement | BLOCKED | Play/RevenueCat products and approved sandbox test missing |
+| 14 | Sees test advertising | PASS | Physical Android test banner verified |
+| 15 | Correct UMP behavior | BLOCKED | Base flow works; EEA reject/accept/privacy choices need hashed-device test |
+| 16 | Restores session | BLOCKED | Automated tests pass; release-candidate restart run required |
+| 17 | Recovers from network failure | BLOCKED | Automated retry tests pass; device network transition required |
+| 18 | Requests deletion | BLOCKED | Migration/backend staging rollout and disposable account approval required |
+| 19 | Immediate API/RLS fence | BLOCKED | Offline/PostgreSQL tests pass; hosted disposable verification required |
+| 20 | Owned data removed | BLOCKED | Destructive disposable staging test requires separate approval |
+| 21 | Stale session cannot access deleted data | BLOCKED | Offline tests pass; hosted disposable verification required |
+| 22 | Cross-user isolation | BLOCKED | RLS/integration tests pass; final hosted control-account run required |
+| 23 | No unnecessary permissions | PASS | Effective config has no `RECORD_AUDIO`; build/config tests pass |
+| 24 | Provider/worker failure recovery | BLOCKED | Automated paths pass; controlled hosted failure drills not complete |
+
+## Store listing draft
+
+- **Title:** NayThit
+- **Category:** News & Magazines (owner must confirm in Play Console)
+- **Short description:** Burmese news and personal audio briefings from sources you choose.
+- **Full description:** NayThit helps you follow current stories in Burmese with a
+  personalized news feed and source-linked audio briefings. Choose the topics you care
+  about, read concise AI-assisted summaries, open the original publisher, save articles,
+  and continue listening with chapter controls. Briefings identify their sources and are
+  designed for convenient listening, not as a substitute for the original report. Account
+  controls include profile and preference management, notification choices, privacy
+  choices for advertising, purchase restoration, and account deletion.
+- **Assets required:** 512×512 app icon; 1024×500 feature graphic; at least two current
+  phone screenshots with no test ads, debug UI, or unsupported claims.
+- **Audience:** general-interest news, not child-directed; owner/legal confirmation needed.
+
+Data Safety, ads, content rating, news-app declaration, account-deletion URL, app access,
+and target-audience answers must be completed from actual production configuration. Do
+not copy this draft into Play Console without owner review.
+
+## External requirements
+
+- New apps and updates submitted after 31 August 2026 must target Android 16 / API 36;
+  Expo SDK 57 targets API 36.
+- New personal Play developer accounts created after 13 November 2023 may need a closed
+  test with at least 12 opted-in testers for 14 continuous days. Account eligibility is
+  unknown and must be checked in Play Console.
+- Google Play requires both an in-app deletion path and a web deletion resource for apps
+  that let users create accounts.
+
+Use [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md), [DEPLOYMENT_RUNBOOK.md](DEPLOYMENT_RUNBOOK.md),
+and [ROLLBACK_RUNBOOK.md](ROLLBACK_RUNBOOK.md) for execution.

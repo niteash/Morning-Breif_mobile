@@ -1,0 +1,22 @@
+# NayThit 1.0 release blockers
+
+| Severity | Blocker | Why it matters | Required action / closure evidence | Codex / approval |
+|---|---|---|---|---|
+| Critical | Production API and Supabase identity are unverified | A production build could write staging or an unintended project | Owner identifies the production project; independently verify ref, URL, keys, schema and API runtime target | Codex can verify read-only; owner access/approval required |
+| Critical | EAS production environment is empty | Production builds will fail or use missing/wrong services | Configure approved API, production Supabase public values, RevenueCat, Google services and legal URL in EAS; rerun config preflight without printing values | Owner change approval required |
+| Critical | Stage 18 migration is not hosted | Deletion cleanup/fencing code and schema must remain version-compatible | Verify backup/restore, approve exact hash, apply to staging, deploy matching backend, run disposable tests, then separately repeat for production | Codex can execute only after explicit hosted-write approvals |
+| Critical | Staging backup/PITR/restore readiness is unverified | Migration rollback may require restore; Storage is not transactionally restored by DB rollback | Dashboard/API evidence of successful backup, recovery point, PITR status, authorized operator and a practiced restore procedure | Owner/Supabase access required |
+| High | Compliance website is not deployed | Public privacy, deletion, terms and `app-ads.txt` routes currently return 404 | Push/deploy website commit `02cb4dc`; record HTTP 200 and exact `text/plain` seller response | Codex can deploy only after explicit approval |
+| High | Production signing and Play App Signing are unverified | Wrong key/package prevents updates and OAuth may fail | Verify keystore custody, certificate fingerprints, Play App Signing, release OAuth configuration and version code policy | Owner/EAS/Play access required |
+| High | RevenueCat and Play Billing production setup is unverified | Charging or premium access could be incorrect | Configure product IDs, offering, entitlement, SDK key and webhook; complete sandbox lifecycle tests | Owner store/provider access and test approval required |
+| High | Play Console declarations and testing eligibility unknown | Submission can be rejected or unavailable | Complete Data Safety, ads, audience, content rating, news, deletion and app-access forms; verify 12/14-day rule applicability | Owner/legal/store access required |
+| High | Hosted disposable deletion acceptance not run for Stage 18 | Offline tests cannot prove deployed Auth/Storage/RLS behavior | After migration/backend rollout, create disposable deletion/control accounts and execute the approved smoke plan | Destructive staging approval required |
+| Medium | Physical EEA consent matrix incomplete | Consent behavior must be verified in applicable regions | Use Android logcat's real UMP hash, enable dev-only EEA flag locally, test accept/reject/privacy choices/manual reset | Codex can guide; physical device required |
+| Medium | Push production acceptance missing | Users may not receive or route notifications reliably | Verify Firebase project, permission, token rotation, foreground/background/killed taps and invalid-token cleanup | Provider/device approval required |
+| Medium | Final RC device matrix incomplete | Automated tests do not prove small-screen, offline, background audio and recovery behavior | Execute all blocked scenarios in `RELEASE_READINESS.md` against the exact RC | Owner/test devices required |
+| Medium | Python vulnerability audit did not complete | Backend dependency advisories remain unverified | Run `pip-audit -r backend/requirements.txt` from a networked trusted environment and remediate supported findings | Codex can rerun with network access |
+| Medium | Production monitoring and incident ownership unverified | Failures may go undetected or unresolved | Configure alerts for readiness, 5xx, provider errors, queues/leases and deletion failures; name on-call and escalation contacts | Owner operational decision required |
+| Low | Known dependency deprecations | Future upgrades may break APIs | Track Starlette/httpx, Supabase client timeout/verify, and Firebase token/FID changes; avoid major upgrades during release freeze | Codex can prepare follow-up |
+
+No blocker may be closed by changing tests, weakening production guards, pointing production
+at staging, enabling live ads early, or assuming source defaults equal hosted configuration.
