@@ -28,7 +28,9 @@ The artifact is byte-identical to the reviewed proposal. It adds transaction-loc
    indexes, policies, triggers, function definitions, owners, `proconfig`, ACLs, table
    grants, both private bucket configurations and the migration ledger. Do not export
    application rows or Auth identities.
-7. Confirm backup/PITR availability and an operator authorized to execute recovery.
+7. Confirm backup/PITR availability and an operator authorized to execute recovery. On the
+   current Free-plan staging project, complete the manual checkpoint and isolated restore
+   rehearsal in `STAGE18_BACKUP_READINESS.md`; preparation alone is not backup readiness.
 8. Recheck that all prerequisites named in the migration exist and all proposed policy
    and trigger names remain collision-free.
 
