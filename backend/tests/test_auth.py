@@ -171,16 +171,33 @@ def test_concurrent_requests_share_auth_and_account_checks(monkeypatch):
         release.set()
         results = await asyncio.gather(*tasks)
         assert len(results) == 8 and remote.call_count == 1 and active.call_count == 1
-        # A later request reuses both short-lived successful checks.
+        # A later request may reuse token verification, but active-account
+        # results are deliberately rechecked to close the deletion-marker race.
         remote.side_effect = AuthApiError('revoked', 401, None)
         assert (await request())['user_id'] == USER_ID
-        assert remote.call_count == 1 and active.call_count == 1
+        assert remote.call_count == 1 and active.call_count == 2
 
         # Once the cache is unavailable/expired, Auth is authoritative again.
         auth._verification_cache.get(asyncio.get_running_loop(), {}).clear()
         with pytest.raises(auth.HTTPException) as rejected:
             await request()
         assert rejected.value.status_code == 401 and remote.call_count == 2
+    asyncio.run(scenario())
+
+
+def test_positive_account_status_is_never_reused_after_deletion_marker(monkeypatch):
+    import asyncio
+    active = Mock(side_effect=[True, False])
+    monkeypatch.setattr(auth, 'account_is_active', active)
+
+    async def scenario():
+        user = {'user_id': USER_ID}
+        assert await auth.get_current_user(user) is user
+        with pytest.raises(auth.HTTPException) as rejected:
+            await auth.get_current_user(user)
+        assert rejected.value.status_code == 403
+        assert active.call_count == 2
+
     asyncio.run(scenario())
 
 

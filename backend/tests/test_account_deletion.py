@@ -56,21 +56,35 @@ def test_session_revoke_failure_does_not_lose_accepted_request(monkeypatch, capl
     assert 'private-token' not in caplog.text
 
 
-def worker_database(paths, fail_auth=False):
+def worker_database(audio_paths, profile_paths=None, fail_auth=False, fail_bucket=None):
     db = Mock()
-    inventory = iter(paths)
+    inventory = {
+        'deletion_object_paths': iter(audio_paths),
+        'deletion_profile_image_paths': iter(profile_paths or [[], []]),
+    }
     events = []
     def rpc(name, params):
         if name == 'claim_account_deletion':
             value = JOB
-        elif name == 'deletion_object_paths':
-            value = next(inventory)
+        elif name in inventory:
+            value = next(inventory[name])
+        elif name == 'anonymize_deletion_billing_events':
+            events.append(('anonymize-billing', USER))
+            value = 0
         else:
             events.append(('finish', params['p_success']))
             value = True
         return SimpleNamespace(execute=lambda: SimpleNamespace(data=value))
     db.rpc.side_effect = rpc
-    db.storage.from_.return_value.remove.side_effect = lambda paths: events.append(('remove', paths))
+    def bucket(name):
+        proxy = Mock()
+        def remove(paths):
+            events.append(('remove', name, paths))
+            if fail_bucket == name:
+                raise RuntimeError('private-storage-response')
+        proxy.remove.side_effect = remove
+        return proxy
+    db.storage.from_.side_effect = bucket
     def delete(_):
         events.append(('auth-delete', USER))
         if fail_auth:
@@ -84,13 +98,36 @@ def test_worker_removes_audio_before_auth_and_sweeps_again(monkeypatch):
     db, events = worker_database([paths[:100], paths[100:], [], []])
     monkeypatch.setattr(deletion, 'admin_supabase', db)
     assert deletion.process_one_deletion()
-    assert [event[0] for event in events] == ['remove', 'remove', 'auth-delete', 'finish']
+    assert [event[0] for event in events] == ['remove', 'remove', 'auth-delete', 'anonymize-billing', 'finish']
+    assert all(event[1] == 'briefings' for event in events if event[0] == 'remove')
     assert events[-1] == ('finish', True)
 
 
-@pytest.mark.parametrize('bad_path', ['other-user/file.mp3', f'{USER}/../other/file.mp3', f'{USER}//file.mp3'])
-def test_worker_rejects_unsafe_inventory(monkeypatch, bad_path):
-    db, events = worker_database([[bad_path]])
+def test_worker_removes_private_profile_images_and_verifies_a_second_sweep(monkeypatch):
+    avatar = f'{USER}/1795376551563-{USER}.jpg'
+    db, events = worker_database([[], []], [[avatar], [], []])
+    monkeypatch.setattr(deletion, 'admin_supabase', db)
+    assert deletion.process_one_deletion()
+    assert events == [
+        ('remove', 'profile-images', [avatar]),
+        ('auth-delete', USER),
+        ('anonymize-billing', USER),
+        ('finish', True),
+    ]
+
+
+@pytest.mark.parametrize(('bucket', 'audio_paths', 'profile_paths', 'bad_path'), [
+    ('briefings', None, None, 'other-user/file.mp3'),
+    ('briefings', None, None, f'{USER}/../other/file.mp3'),
+    ('briefings', None, None, f'{USER}//file.mp3'),
+    ('profile-images', [[], []], None, 'other-user/avatar.jpg'),
+])
+def test_worker_rejects_unsafe_inventory(monkeypatch, bucket, audio_paths, profile_paths, bad_path):
+    if bucket == 'briefings':
+        audio_paths = [[bad_path]]
+    else:
+        profile_paths = [[bad_path]]
+    db, events = worker_database(audio_paths, profile_paths)
     monkeypatch.setattr(deletion, 'admin_supabase', db)
     deletion.process_one_deletion()
     db.storage.from_.assert_not_called()
@@ -99,11 +136,21 @@ def test_worker_rejects_unsafe_inventory(monkeypatch, bad_path):
 
 
 def test_auth_failure_retains_deletion_for_retry(monkeypatch, caplog):
-    db, events = worker_database([[]], fail_auth=True)
+    db, events = worker_database([[]], [[]], fail_auth=True)
     monkeypatch.setattr(deletion, 'admin_supabase', db)
     deletion.process_one_deletion()
     assert events[-1] == ('finish', False)
     assert 'private-response' not in caplog.text
+
+
+def test_profile_storage_failure_blocks_auth_deletion_and_retries_without_logging_detail(monkeypatch, caplog):
+    avatar = f'{USER}/1795376551563-{USER}.jpg'
+    db, events = worker_database([[]], [[avatar]], fail_bucket='profile-images')
+    monkeypatch.setattr(deletion, 'admin_supabase', db)
+    assert deletion.process_one_deletion()
+    db.auth.admin.delete_user.assert_not_called()
+    assert events[-1] == ('finish', False)
+    assert 'private-storage-response' not in caplog.text
 
 
 def test_upload_refuses_deleted_account_and_removes_a_racing_upload(monkeypatch, tmp_path):
@@ -143,7 +190,24 @@ def test_worker_recovers_when_auth_was_already_deleted(monkeypatch):
     db.auth.admin.delete_user.side_effect = AuthApiError('User not found', 404, 'user_not_found')
     monkeypatch.setattr(deletion, 'admin_supabase', db)
     assert deletion.process_one_deletion()
-    assert events == [('finish', True)]
+    assert events == [('anonymize-billing', USER), ('finish', True)]
+
+
+def test_worker_requires_verified_final_billing_anonymization(monkeypatch, caplog):
+    db, events = worker_database([[], []])
+    original_rpc = db.rpc.side_effect
+
+    def invalid_anonymization(name, params):
+        if name == 'anonymize_deletion_billing_events':
+            return SimpleNamespace(execute=lambda: SimpleNamespace(data=True))
+        return original_rpc(name, params)
+
+    db.rpc.side_effect = invalid_anonymization
+    monkeypatch.setattr(deletion, 'admin_supabase', db)
+    assert deletion.process_one_deletion()
+    assert events[-1] == ('finish', False)
+    assert ('finish', True) not in events
+    assert 'Invalid billing anonymization response' not in caplog.text
 
 
 def test_worker_tick_is_bounded_and_stops_on_empty_or_failed_claim(monkeypatch):

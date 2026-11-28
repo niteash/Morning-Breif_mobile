@@ -118,7 +118,7 @@ test('failed cleanup preserves auth and can be retried even after failed registr
   assert.equal(signedOut, 1);
 });
 
-const { submitAccountDeletion } = await loadModule('accountDeletion');
+const { clearDeletedAccountDeviceData, submitAccountDeletion } = await loadModule('accountDeletion');
 test('account deletion requires exact confirmation and binds the request to the displayed account', async () => {
   let calls = 0;
   const request = async (path, options, expectedUserId) => {
@@ -143,4 +143,22 @@ test('account deletion never claims acceptance after a timeout, account switch o
   for (const message of ['timeout', 'Your account changed']) {
     await assert.rejects(submitAccountDeletion('DELETE', 'alice', async () => { throw Error(message); }), new RegExp(message));
   }
+});
+
+test('accepted deletion clears downloaded audio and the account-scoped push token before sign-out', async () => {
+  const events = [];
+  await clearDeletedAccountDeviceData(
+    'alice',
+    'https://project.supabase.co',
+    async () => { events.push('downloads'); },
+    async key => { events.push(key); },
+  );
+  assert.deepEqual(events, [
+    'downloads',
+    'push-tokens:https://project.supabase.co:alice',
+  ]);
+  await assert.rejects(
+    clearDeletedAccountDeviceData('', 'https://project.supabase.co', async () => {}, async () => {}),
+    /identify local account data/i,
+  );
 });

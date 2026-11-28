@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Button, CircleButton, Field, Loading, Notice, Panel, Screen, Type } from "../components/ui/primitives";
 import { router } from "expo-router";
 import { apiRequest } from "../lib/api";
 import { ensureAuthenticated } from "../lib/auth";
 import { supabase } from "../lib/supabase";
-import { submitAccountDeletion } from "../lib/accountDeletion";
+import { clearDeletedAccountDeviceData, submitAccountDeletion } from "../lib/accountDeletion";
+import { clearOfflineAudio } from "../services/offlineAudioStorage";
 
 // Outside the main layout: pending deletion must remain reachable when profile access is denied.
 export default function DeleteAccountScreen() {
@@ -61,11 +63,17 @@ export default function DeleteAccountScreen() {
     setError(undefined);
     try {
       // The accepted deletion request already deactivated all devices server-side.
+      await clearDeletedAccountDeviceData(
+        account?.id ?? "",
+        process.env.EXPO_PUBLIC_SUPABASE_URL ?? "",
+        clearOfflineAudio,
+        key => AsyncStorage.removeItem(key),
+      );
       const { error: failure } = await supabase.auth.signOut({ scope: "local" });
       if (failure) throw failure;
       router.replace("/sign-in");
     } catch {
-      setError("Unable to sign out. Please try again; an accepted deletion request remains queued.");
+      setError("Unable to clear this device and sign out. Please try again; an accepted deletion request remains queued.");
     } finally { working.current = false; setBusy(false); }
   }
 

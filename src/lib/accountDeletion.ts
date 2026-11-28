@@ -1,4 +1,6 @@
 type Request = (path: string, options: RequestInit, expectedUserId: string) => Promise<unknown>;
+type ClearDownloads = () => Promise<void>;
+type RemoveItem = (key: string) => Promise<void>;
 
 export async function submitAccountDeletion(confirmation: string, userId: string, request: Request) {
   if (confirmation !== "DELETE") throw new Error("Type DELETE to confirm.");
@@ -10,4 +12,15 @@ export async function submitAccountDeletion(confirmation: string, userId: string
     throw new Error("Unable to confirm the request. Check its status before trying again.");
   }
   return "requested" as const;
+}
+
+export async function clearDeletedAccountDeviceData(
+  userId: string,
+  supabaseUrl: string,
+  clearDownloads: ClearDownloads,
+  removeItem: RemoveItem,
+) {
+  if (!userId || !supabaseUrl) throw new Error("Unable to identify local account data.");
+  await clearDownloads();
+  await removeItem(`push-tokens:${supabaseUrl}:${userId}`);
 }
