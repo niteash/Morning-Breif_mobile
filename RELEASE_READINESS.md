@@ -50,7 +50,7 @@ See [RELEASE_BLOCKERS.md](RELEASE_BLOCKERS.md) for closure evidence and owner ac
 
 | Gate | Result |
 |---|---|
-| Backend pytest | PASS — 423 tests |
+| Backend pytest | PASS — 436 tests |
 | Mobile Node tests | PASS — 83 tests |
 | TypeScript | PASS |
 | ESLint | PASS |
@@ -60,11 +60,12 @@ See [RELEASE_BLOCKERS.md](RELEASE_BLOCKERS.md) for closure evidence and owner ac
 | Focused RSS/source-depth tests | PASS — 52 tests |
 | Website compliance/routing | PASS — 5 tests |
 | npm production dependency audit | PASS — 0 vulnerabilities |
-| Python dependency audit | BLOCKED — `pip-audit` was unavailable and installation did not complete |
+| Python dependency audit | PASS — no known vulnerabilities after `certifi` 2026.10.18 update |
 | Secret scan of new commits | PASS — no findings |
 | Full working-tree whitespace | BLOCKED by preserved unrelated whitespace in `backend/tests/test_rss_ingestion.py` |
 | Scoped commit whitespace | PASS |
-| Disposable PostgreSQL Stage 18 tests | PASS in Stage 18G; not repeated after documentation-only work |
+| Disposable PostgreSQL Stage 18 tests | PASS — PostgreSQL 17.12 Stage 18C race, fence, recovery and isolation checks |
+| Full disposable database runner | BLOCKED — preserved uncommitted stale-request fixture references a missing user |
 
 Warnings are limited to known dependency deprecations in Starlette/httpx, Supabase client
 timeout/verify options, and Firebase `Message.token`.
@@ -85,6 +86,11 @@ The branch includes the following NayThit 1.0 release commits after the current 
 | `294d15d` | Account deletion regression tests |
 | `91356d3` | Android production configuration hardening |
 | `3ec2afe` | Richer approved RSS source context |
+| `c06fa96` | NayThit 1.0 release gates and runbooks |
+| `8a5e55d` | Remaining API abuse-control requirements |
+| `f9c295d` | Verified staging security gates |
+| `aa34e08` | Patched `certifi` security advisory |
+| `3c0ee07` | Guarded staging recovery checkpoint tooling |
 
 The website repository has local commit `02cb4dc` for privacy, support, terms,
 account-deletion routing, and the verified `app-ads.txt` seller entry. Nothing was pushed
@@ -101,6 +107,10 @@ or deployed by this review.
 - Staging apply: **not performed**.
 - Production migration state: **unverified**; production credentials were not used.
 - Backup/PITR/restore readiness: **unverified and blocking**.
+- Local recovery prerequisites are partly ready: PostgreSQL 17.12, Supabase CLI 3.4.0,
+  FileVault-protected owner-only checkpoint storage, and a loopback-only disposable restore
+  database are prepared. No hosted data was exported and no full Supabase restore occurred;
+  the Docker daemon/local Supabase stack is not running.
 - Supabase security advisor: leaked-password protection is disabled. Nine service-only
   tables are informationally reported as RLS-with-no-policy; this is the intended
   deny-by-default pattern and must remain service-role-only.

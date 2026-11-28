@@ -17,7 +17,11 @@ Follow `backend/migrations/STAGE18_STAGING_DEPLOYMENT_PLAN.md` exactly.
 
 1. Verify project ref is `wwtntxknfjagdjdgiaxu`; verify ledger head is
    `20261125151816` and the Stage 18 version is absent.
-2. Verify recent backup, PITR/recovery point, restore operator, and Storage recovery limits.
+2. Complete the manual checkpoint and disposable restore rehearsal in
+   `backend/migrations/STAGE18_BACKUP_READINESS.md`; verify encrypted custody and the named
+   recovery operator. PostgreSQL 17.12, Supabase CLI 3.4.0, encrypted local custody, and a
+   loopback-only database are prepared, but a prepared script/database without an
+   authorized export and successful full Supabase/Auth/Storage restore is not sufficient.
 3. Capture metadata-only snapshots of relevant tables, functions/owners/grants, triggers,
    policies, bucket privacy, and worker flags.
 4. Confirm scheduler, deletion, retention, generation, RSS, and push workers are disabled;

@@ -5,12 +5,12 @@ feature before release.
 
 ## Source and quality
 
-- [x] Backend tests: 423 passed.
+- [x] Backend tests: 436 passed.
 - [x] Mobile tests: 83 passed.
 - [x] TypeScript, ESLint, Expo install check, Expo Doctor 21/21.
 - [x] Android Metro export succeeds.
 - [x] New commits pass scoped whitespace and secret scans.
-- [ ] Run Python dependency vulnerability audit successfully.
+- [x] Python dependency audit passes with no known vulnerabilities.
 - [ ] Review and either commit or intentionally exclude every remaining working-tree file.
 - [ ] Push reviewed commits and require CI for the exact release SHA.
 - [ ] Create an immutable release tag only after deployment acceptance.
@@ -22,6 +22,10 @@ feature before release.
 - [x] Proposal and migration bytes match.
 - [x] Required predecessor is documented as `20261125151816`.
 - [ ] Verify a recent staging backup, PITR state, recovery point, and authorized restorer.
+- [x] Prepare PostgreSQL 17.12, Supabase CLI 3.4.0, FileVault-protected checkpoint storage,
+  and a loopback-only `naythit_restore_test_*` database.
+- [ ] Start a disposable local Supabase stack, then create and restore-test the authorized
+  staging checkpoint including private Storage bytes.
 - [ ] Reverify staging ref and migration ledger immediately before apply.
 - [ ] Obtain explicit approval for the exact staging migration.
 - [ ] Apply migration first, deploy matching backend second.

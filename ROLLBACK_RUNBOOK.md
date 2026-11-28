@@ -37,7 +37,9 @@ properties. The incident commander must preserve evidence and avoid repeated wri
   separately reviewed recovery SQL artifact.
 - A failed/unknown connector response requires ledger and object inspection before retry.
 - If data integrity is affected, use the verified staging/production backup and restore
-  process. Backup/PITR readiness is currently unverified, so migration remains blocked.
+  process. Local PostgreSQL 17/Supabase CLI tooling and encrypted checkpoint custody are
+  prepared, but no authorized checkpoint or full restore test exists; migration therefore
+  remains blocked.
 - Database restore does not necessarily restore deleted Supabase Storage objects. Private
   profile images and briefing audio require a separately verified Storage recovery policy.
 - Supabase Auth deletion may be irreversible without user re-registration. Never promise
