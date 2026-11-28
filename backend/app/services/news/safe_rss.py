@@ -330,6 +330,28 @@ def clean_feed_text(value: object, limit: int) -> str | None:
     return text[:limit] or None
 
 
+def extract_feed_excerpt(entry, limit: int = 2400) -> str | None:
+    """Use the richest text already supplied by the approved RSS response.
+
+    This never fetches the article page. It sanitizes summary/description and
+    RSS content payloads through the same HTML text extractor, then chooses the
+    most informative bounded candidate. Feed markup remains untrusted input.
+    """
+    values = [entry.get("summary"), entry.get("description")]
+    values.extend(
+        item.get("value")
+        for item in (entry.get("content") or [])
+        if isinstance(item, dict)
+    )
+    candidates = {
+        cleaned
+        for value in values
+        if (cleaned := clean_feed_text(value, limit))
+        and cleaned.casefold() not in {"comment", "comments", "read more"}
+    }
+    return max(candidates, key=lambda value: (len(value), value)) if candidates else None
+
+
 def parse_feed(body: bytes, source: FeedSource) -> list[dict]:
     if not body or len(body) > MAX_RESPONSE_BYTES:
         raise FeedFailure("empty_or_oversized_feed")
@@ -344,7 +366,7 @@ def parse_feed(body: bytes, source: FeedSource) -> list[dict]:
             published = entry.get("published_parsed") or entry.get("updated_parsed")
         entries.append({
             "title": clean_feed_text(entry.get("title"), 500),
-            "description": clean_feed_text(entry.get("summary") or entry.get("description"), 1400),
+            "description": extract_feed_excerpt(entry),
             "url": link,
             "guid": str(entry.get("id") or entry.get("guid") or "")[:1000] or None,
             "guid_is_link": bool(entry.get("guidislink")),

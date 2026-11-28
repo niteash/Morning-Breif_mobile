@@ -244,8 +244,11 @@ def calculate_story_score(
     score += calculate_source_score(source)
     score += float(story.get('_preference_score') or 0)
 
-    if description.strip():
-        score += 3
+    cleaned_description = re.sub(r"\s+", " ", description).strip()
+    if cleaned_description:
+        # Prefer usable source depth modestly, without allowing a long feed
+        # excerpt to overpower freshness, relevance, or publisher quality.
+        score += 3 + min(5, len(cleaned_description) // 240)
 
     if (story.get("author") or "").strip():
         score += 1
