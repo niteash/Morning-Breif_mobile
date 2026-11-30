@@ -26,7 +26,7 @@ class GenerationDisabled(Exception):
 
 
 def generation_disabled():
-    return (os.getenv('BRIEFING_GENERATION_ENABLED', 'true') != 'true'
+    return (os.getenv('BRIEFING_GENERATION_ENABLED', 'false').lower() != 'true'
             or any(not (os.getenv(key) or '').strip() for key in
                    ('GEMINI_API_KEY', 'AZURE_SPEECH_KEY', 'AZURE_SPEECH_REGION')))
 

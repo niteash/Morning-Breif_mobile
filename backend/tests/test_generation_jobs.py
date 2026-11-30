@@ -213,3 +213,15 @@ def test_missing_provider_configuration_fails_closed(monkeypatch):
     monkeypatch.setenv('BRIEFING_GENERATION_ENABLED', 'true')
     monkeypatch.delenv('AZURE_SPEECH_KEY', raising=False)
     assert module.generation_disabled()
+
+
+def test_missing_paid_generation_flag_fails_closed_with_provider_configuration(monkeypatch):
+    from importlib.util import spec_from_file_location, module_from_spec
+    spec = spec_from_file_location('isolated_jobs_without_flag', jobs.__file__)
+    module = module_from_spec(spec); spec.loader.exec_module(module)
+    monkeypatch.delenv('BRIEFING_GENERATION_ENABLED', raising=False)
+    monkeypatch.setenv('GEMINI_API_KEY', 'configured')
+    monkeypatch.setenv('AZURE_SPEECH_KEY', 'configured')
+    monkeypatch.setenv('AZURE_SPEECH_REGION', 'configured-region')
+
+    assert module.generation_disabled()

@@ -34,6 +34,11 @@ logger = logging.getLogger(__name__)
 ON_DEMAND_NEWS_REFRESH_ENABLED = os.getenv("ON_DEMAND_NEWS_REFRESH_ENABLED", "false").lower() == "true"
 
 
+def generation_requests_enabled() -> bool:
+    """Whether this API may add paid-work requests to the durable queue."""
+    return os.getenv('GENERATION_REQUESTS_ENABLED', 'false').lower() == 'true'
+
+
 def has_usable_stories(categories: list[dict]) -> bool:
     return any((story.get("title") or "").strip()
                for group in categories for story in group.get("stories", []))
@@ -70,6 +75,11 @@ def queue_briefing(
     current_user: dict = Depends(get_current_user),
 ):
     """Persist an idempotent request; a separate worker performs paid work."""
+    if not generation_requests_enabled():
+        raise HTTPException(503, {
+            'code': 'generation_disabled',
+            'message': 'Audio generation is disabled on this staging backend.',
+        })
     try:
         entitlement = get_trial(current_user['user_id'])
         if not entitlement.get('can_generate'):

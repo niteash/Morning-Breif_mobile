@@ -1,6 +1,8 @@
 """Durable worker for on-demand briefing requests."""
 import asyncio
+from datetime import date
 import logging
+from uuid import UUID
 
 from app.lib.supabase import admin_supabase
 from app.services.briefing.jobs import (
@@ -14,6 +16,38 @@ from app.services.scheduler import collect_user_news
 
 logger = logging.getLogger(__name__)
 LENGTH_MINUTES = {'quick': 3, 'standard': 7, 'detailed': 13}
+
+
+class StaleRequestCancellationRejected(RuntimeError):
+    """The request no longer matches every reviewed cancellation guard."""
+
+
+def cancel_stale_queued_request(
+    *, request_id: str, user_id: str, briefing_date: str,
+) -> None:
+    """Cancel one exact, untouched queued request through the guarded RPC.
+
+    This is deliberately not exposed as a user endpoint. An authorized operator
+    must first review the request identity and pass all three immutable identity
+    fields. The database remains authoritative for state, attempt and lease
+    checks, so a concurrent worker claim makes the operation fail closed.
+    """
+    try:
+        request_uuid = str(UUID(request_id))
+        user_uuid = str(UUID(user_id))
+        reviewed_date = date.fromisoformat(briefing_date).isoformat()
+    except (TypeError, ValueError) as error:
+        raise ValueError('Invalid stale request cancellation identity') from error
+
+    accepted = admin_supabase.rpc('cancel_stale_briefing_request', {
+        'p_id': request_uuid,
+        'p_user_id': user_uuid,
+        'p_briefing_date': reviewed_date,
+    }).execute().data
+    if accepted is not True:
+        raise StaleRequestCancellationRejected(
+            'Stale request no longer satisfies the cancellation guard'
+        )
 
 
 def _update(job: dict, state: str, progress: int, message: str) -> None:

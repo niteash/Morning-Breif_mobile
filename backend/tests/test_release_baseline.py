@@ -29,6 +29,56 @@ def test_health_without_scheduler(client):
     assert client.get("/").json()["scheduler"] == "disabled"
     assert client.get("/").json()["news_ingestion"] == "disabled"
     assert client.get("/").json()["push_delivery"] == "disabled"
+    assert client.get("/").json()["generation_requests"] == "disabled"
+
+
+def test_generation_queue_fails_closed_without_admission_flag(client, monkeypatch):
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "owner", "access_token": "test"}
+    entitlement = Mock(side_effect=AssertionError("Disabled admission must not query entitlement"))
+    enqueue = Mock(side_effect=AssertionError("Disabled admission must not write a queue row"))
+    monkeypatch.delenv('GENERATION_REQUESTS_ENABLED', raising=False)
+    monkeypatch.setattr(briefings, 'get_trial', entitlement)
+    monkeypatch.setattr(briefings.admin_supabase, 'rpc', enqueue)
+
+    response = client.post('/api/v1/briefings/requests', json={
+        'request_key': 'request-key-123', 'length': 'standard',
+    })
+
+    assert response.status_code == 503
+    assert response.json()['detail']['code'] == 'generation_disabled'
+    entitlement.assert_not_called()
+    enqueue.assert_not_called()
+
+
+def test_generation_queue_can_be_admitted_independently_of_worker_credentials(client, monkeypatch):
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "owner", "access_token": "test"}
+    monkeypatch.setenv('GENERATION_REQUESTS_ENABLED', 'true')
+    monkeypatch.setattr(briefings, 'get_trial', lambda _user_id: {
+        'can_generate': True, 'entitlement_kind': 'trial',
+    })
+    database = Mock()
+    database.rpc.return_value = database
+    database.execute.return_value = SimpleNamespace(data={
+        'id': 'request-id', 'user_id': 'owner', 'briefing_date': '2026-11-30',
+        'request_key': 'request-key-123', 'length': 'standard', 'state': 'queued',
+        'progress': 0, 'message': None, 'error_code': None, 'briefing_id': None,
+        'created_at': '2026-11-30T00:00:00Z', 'started_at': None,
+        'finished_at': None, 'updated_at': '2026-11-30T00:00:00Z',
+    })
+    monkeypatch.setattr(briefings, 'admin_supabase', database)
+    monkeypatch.setattr(briefings, 'create_supabase_client', lambda _token: Mock())
+    monkeypatch.setattr(briefings, 'get_briefing_date', lambda *_args: '2026-11-30')
+
+    response = client.post('/api/v1/briefings/requests', json={
+        'request_key': 'request-key-123', 'length': 'standard',
+    })
+
+    assert response.status_code == 202
+    assert response.json()['request']['state'] == 'queued'
+    database.rpc.assert_called_once_with('enqueue_briefing_request', {
+        'p_user_id': 'owner', 'p_date': '2026-11-30',
+        'p_request_key': 'request-key-123', 'p_length': 'standard', 'p_priority': 0,
+    })
 
 
 def test_readiness_checks_database_without_exposing_failure(client, monkeypatch):

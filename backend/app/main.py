@@ -164,5 +164,6 @@ async def root():
         "push_delivery": "enabled" if SAFE_PUSH_DELIVERY_ENABLED else "disabled",
         "news_ingestion": "enabled" if NEWS_INGESTION_ENABLED else "disabled",
         "generation_worker": "enabled" if GENERATION_WORKER_ENABLED else "disabled",
+        "generation_requests": "enabled" if briefings.generation_requests_enabled() else "disabled",
         "retention_worker": "enabled" if RETENTION_WORKER_ENABLED else "disabled",
     }
