@@ -86,8 +86,10 @@ def main() -> int:
     parser.add_argument("--confirm-approved-run-id", default="")
     parser.add_argument("--approve-batch-sha256", default="")
     parser.add_argument("--limit-per-feed", type=int, default=20)
-    parser.add_argument("--max-inserts", type=int, default=100)
+    parser.add_argument("--max-inserts", type=int, default=12)
     parser.add_argument("--max-age-hours", type=int, default=24)
+    parser.add_argument("--source-id", action="append", required=True)
+    parser.add_argument("--category", action="append", required=True)
     parser.add_argument("--retry-failed-sources", action="store_true")
     args = parser.parse_args()
     if args.write and args.confirm_staging_project != "wwtntxknfjagdjdgiaxu":
@@ -97,6 +99,10 @@ def main() -> int:
         parser.error("Write mode requires the reviewed batch report, exact run ID and explicit SHA-256 approval")
     if args.dry_run and (args.approved_report or args.confirm_approved_run_id or args.approve_batch_sha256):
         parser.error("Approved report arguments are valid only in write mode")
+    if args.max_inserts > 12:
+        parser.error("Staging RSS batches are limited to 12 rows")
+    if args.max_age_hours != 24:
+        parser.error("Staging RSS batches require a 24-hour freshness window")
     report_path = None
     if args.write:
         reports_dir = (ROOT / "backend/reports").resolve()
@@ -114,6 +120,10 @@ def main() -> int:
     command = [sys.executable, "-m", "app.services.news.cli", "--environment", "staging",
                "--write" if args.write else "--dry-run", "--limit-per-feed", str(args.limit_per_feed),
                "--max-inserts", str(args.max_inserts), "--max-age-hours", str(args.max_age_hours)]
+    for source_id in args.source_id:
+        command.extend(["--source-id", source_id])
+    for category in args.category:
+        command.extend(["--category", category])
     if report_path:
         command.extend(["--approved-report", str(report_path),
                         "--confirm-approved-run-id", args.confirm_approved_run_id,
@@ -201,9 +211,13 @@ def main() -> int:
         candidate = item.get("candidate_url") or item.get("url") or "—"
         current = item.get("url") or ""
         replacement = current if current and current != candidate else "—"
-        table_rows.append("| {source} | {url} | {status} | {parsed_result} | {enabled} | {failure} | {replacement} | {entries} | {evaluated} | {recent} | {undated} | {rejected} | {duplicates} | {eligible} | {proposed} |".format(
+        licensing = item.get("licensing") or {}
+        table_rows.append("| {source} | {url} | {status} | {parsed_result} | {enabled} | {permission} | {basis} | {commercial} | {failure} | {replacement} | {entries} | {evaluated} | {recent} | {undated} | {rejected} | {duplicates} | {eligible} | {proposed} |".format(
             source=item.get("source", ""), url=candidate, status=item.get("http_status") or "—",
             parsed_result=item.get("feed_parse_result", "—"), enabled="yes" if item.get("enabled") else "no",
+            permission=licensing.get("permission_status") or "unverified",
+            basis=licensing.get("usage_basis") or "—",
+            commercial="yes" if item.get("commercial_ai_eligible") else "no",
             failure=item.get("failure_category") or "—", replacement=replacement,
             entries=item.get("parsed", 0), evaluated=item.get("evaluated", 0),
             recent=item.get("valid_recent", 0), undated=item.get("valid_undated", 0),
@@ -243,8 +257,8 @@ def main() -> int:
             f"undated: {totals.get('valid_undated', 0)}; rejected: {totals.get('rejected', 0)}; "
             f"duplicates: {totals.get('duplicates', 0)}; eligible: {totals.get('eligible', 0)}; "
             f"proposals: {len(report.get('proposed', []))}; over cap: {totals.get('over_global_limit', 0)}.\n\n"
-            f"| Source | Candidate URL | HTTP | Parse | Enabled | Failure category | Verified replacement URL | Parsed | Evaluated | Valid ≤{report.get('limits', {}).get('max_age_hours', 24)}h | Undated | Rejected | Duplicates | Eligible | Proposed |\n"
-            "|---|---|---:|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|\n"
+            f"| Source | Candidate URL | HTTP | Parse | Enabled | Permission | Usage basis | Commercial AI eligible | Failure category | Verified replacement URL | Parsed | Evaluated | Valid ≤{report.get('limits', {}).get('max_age_hours', 24)}h | Undated | Rejected | Duplicates | Eligible | Proposed |\n"
+            "|---|---|---:|---|---|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|\n"
             + "\n".join(table_rows)
             + "\n\n## Category totals\n\n"
             + f"| Category | Valid ≤{report.get('limits', {}).get('max_age_hours', 24)}h | Undated | Rejected | Duplicates | Eligible | Proposed |\n"
@@ -281,8 +295,13 @@ def main() -> int:
             "  --approve-batch-sha256 " + report["batch_sha256"] + " \\",
             "  --limit-per-feed " + str(args.limit_per_feed) + " \\",
             "  --max-inserts " + str(args.max_inserts) + " \\",
-            "  --max-age-hours " + str(args.max_age_hours),
+            "  --max-age-hours " + str(args.max_age_hours) + " \\",
         ]
+        for source_id in args.source_id:
+            command_lines.append("  --source-id " + source_id + " \\")
+        for index, category in enumerate(args.category):
+            suffix = " \\" if index < len(args.category) - 1 else ""
+            command_lines.append("  --category " + category + suffix)
         print("\n".join(command_lines))
     if report.get("database_write", {}).get("write_failures", 0):
         print("RSS staging write completed with database row failures; do not retry automatically. "

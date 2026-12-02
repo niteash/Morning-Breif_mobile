@@ -205,7 +205,7 @@ def test_bilingual_narration_prompt_is_written_for_spoken_delivery():
 
 def test_runner_dry_run_uses_selection_without_live_generation(monkeypatch):
     from app.lib import supabase as database
-    from app.services.briefing import dates, jobs
+    from app.services.briefing import dates, jobs, pipeline
     from app.services import entitlements
     from app.services.news import selector
     mod = runner()
@@ -227,6 +227,7 @@ def test_runner_dry_run_uses_selection_without_live_generation(monkeypatch):
     data[0]['stories'][0]['published_at'] = datetime.now(timezone.utc).isoformat()
     async def selected(*args, **kwargs): return data
     monkeypatch.setattr(selector, 'select_recent_stories', selected)
+    monkeypatch.setattr(pipeline, 'stored_story_commercial_ai_exclusion', lambda _story: None)
     # The mock rehearsal intentionally calls the real coordinator under isolated ports;
     # verify that live client RPCs and Storage are never touched.
     args = SimpleNamespace(execute=False)

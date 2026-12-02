@@ -5,7 +5,7 @@ production ingestion settings. Health counters are process-local and are never
 used as proof that a source is operational between runs.
 """
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -31,6 +31,17 @@ class FeedSource:
     disabled_reason: str | None = None
     article_domains: tuple[str, ...] = ()
     external_article_urls: bool = False
+    usage_basis: str | None = None
+    license_url: str | None = None
+    commercial_ai_summary_allowed: bool = False
+    permission_status: str = "unverified"
+    attribution_required: bool = True
+    image_reuse_allowed: bool = False
+    permission_evidence_reference: str | None = None
+    permission_verified_at: str | None = None
+    source_policy_version: str | None = None
+    item_rights_verification_required: bool = False
+    publisher_summary_only: bool = False
 
 
 SOURCES = (
@@ -70,10 +81,187 @@ SOURCES = (
                disabled_reason="http_403_publisher_access_unavailable"),
     FeedSource("the_diplomat", "The Diplomat", "https://thediplomat.com/feed", "thediplomat.com", "world", geographic_relevance="Asia-Pacific"),
     FeedSource("aba_journal", "ABA Journal", "https://feeds.feedburner.com/abajournal/dailynews", "feeds.feedburner.com", "world", article_domains=("abajournal.com",), geographic_relevance="United States"),
+    FeedSource(
+        "global_voices", "Global Voices", "https://globalvoices.org/feed/",
+        "globalvoices.org", "world", usage_basis="CC BY 3.0",
+        license_url="https://creativecommons.org/licenses/by/3.0/",
+        commercial_ai_summary_allowed=True,
+        permission_status="verified_publisher_default",
+        attribution_required=True, image_reuse_allowed=False,
+        permission_evidence_reference=(
+            "https://globalvoices.org/about/global-voices-attribution-policy/ | "
+            "https://globalvoices.org/about/global-voices-policy-on-ai/"
+        ),
+        permission_verified_at="2026-12-02T05:22:45Z",
+        source_policy_version="republishing:2025-04-09;ai:2026-09-09",
+        publisher_summary_only=True,
+    ),
+    FeedSource(
+        "dvb_english", "DVB English", "https://english.dvb.no/feed/",
+        "english.dvb.no", "myanmar", enabled=False,
+        candidate_url="https://english.dvb.no/feed/",
+        disabled_reason="commercial_ai_permission_unverified",
+        geographic_relevance="Myanmar",
+    ),
+    FeedSource(
+        "myanmar_now_english", "Myanmar Now English",
+        "https://myanmar-now.org/en/feed/", "myanmar-now.org", "myanmar",
+        enabled=False, candidate_url="https://myanmar-now.org/en/feed/",
+        disabled_reason="commercial_ai_permission_unverified",
+        geographic_relevance="Myanmar",
+    ),
+    FeedSource(
+        "cryptoslate", "CryptoSlate", "https://cryptoslate.com/feed/",
+        "cryptoslate.com", "crypto", enabled=False,
+        candidate_url="https://cryptoslate.com/feed/",
+        disabled_reason="commercial_ai_permission_unverified",
+    ),
 )
 
-if len(SOURCES) != 31 or len({source.source_id for source in SOURCES}) != 31:
-    raise RuntimeError("RSS registry must contain 31 unique source IDs")
+if len(SOURCES) != 35 or len({source.source_id for source in SOURCES}) != 35:
+    raise RuntimeError("RSS registry must contain 35 unique source IDs")
+
+
+def source_licensing_metadata(source: FeedSource) -> dict:
+    """Return public, approval-bound licensing metadata for one source."""
+    return {
+        "source_id": source.source_id,
+        "usage_basis": source.usage_basis,
+        "license_url": source.license_url,
+        "commercial_ai_summary_allowed": source.commercial_ai_summary_allowed,
+        "permission_status": source.permission_status,
+        "attribution_required": source.attribution_required,
+        "image_reuse_allowed": source.image_reuse_allowed,
+        "permission_evidence_reference": source.permission_evidence_reference,
+        "permission_verified_at": source.permission_verified_at,
+        "source_policy_version": source.source_policy_version,
+        "item_rights_verification_required": source.item_rights_verification_required,
+        "publisher_summary_only": source.publisher_summary_only,
+    }
+
+
+def commercial_ai_source_exclusion(source: FeedSource) -> str | None:
+    """Fail closed unless commercial summary permission is documented."""
+    if not source.enabled:
+        return source.disabled_reason or "source_disabled"
+    if source.permission_status not in {"verified", "verified_publisher_default"}:
+        return "commercial_ai_permission_unverified"
+    if not source.commercial_ai_summary_allowed:
+        return "commercial_ai_summary_not_allowed"
+    if not all((source.usage_basis, source.license_url,
+                source.permission_evidence_reference, source.permission_verified_at,
+                source.source_policy_version)):
+        return "commercial_ai_permission_metadata_incomplete"
+    return None
+
+
+def article_licensing_metadata(source: FeedSource, *, item_license_url: str | None,
+                               item_rights_text: str | None = None,
+                               third_party_text: bool = False) -> tuple[dict, str | None]:
+    """Bind source permission and any required item-level rights evidence."""
+    exclusion = commercial_ai_source_exclusion(source)
+    normalized_item_license = (item_license_url or "").strip() or None
+    normalized_rights = " ".join(str(item_rights_text or "").split()) or None
+    restrictive_rights = any(marker in (normalized_rights or "").casefold() for marker in (
+        "all rights reserved", "no derivatives", "non-commercial", "noncommercial",
+        "may not be reproduced", "permission required",
+    ))
+    if not exclusion and third_party_text:
+        exclusion = "third_party_text_rights_unverified"
+    if not exclusion and restrictive_rights:
+        exclusion = "item_rights_override_restrictive"
+    if (not exclusion and normalized_item_license
+            and normalized_item_license.rstrip("/") != (source.license_url or "").rstrip("/")):
+        exclusion = "item_license_override_unverified"
+    if not exclusion and source.item_rights_verification_required:
+        expected = (source.license_url or "").rstrip("/")
+        observed = (normalized_item_license or "").rstrip("/")
+        if not observed or observed != expected:
+            exclusion = "item_rights_unverified"
+    metadata = {
+        **source_licensing_metadata(source),
+        "item_license_url": normalized_item_license,
+        "item_rights_text": normalized_rights,
+        "item_rights_verified": exclusion is None,
+        "image_rights_status": (
+            "verified" if source.image_reuse_allowed else "excluded_third_party_or_unverified"
+        ),
+        "adaptation_disclosure": "AI-generated Burmese summary adapted from the linked original.",
+    }
+    return metadata, exclusion
+
+
+def stored_story_commercial_ai_exclusion(story: dict) -> str | None:
+    """Validate a persisted story before hosted commercial generation.
+
+    The current news schema does not persist item-level licensing evidence, so
+    conditional sources remain unavailable to generation until that metadata
+    has a reviewed database home.
+    """
+    publisher = str(story.get("source") or "").casefold().strip()
+    matches = [source for source in SOURCES if source.name.casefold() == publisher]
+    if len(matches) != 1:
+        return "publisher_not_in_licensing_registry"
+    source = matches[0]
+    exclusion = commercial_ai_source_exclusion(source)
+    if exclusion:
+        return exclusion
+    required = {
+        "source_id": source.source_id,
+        "usage_basis": source.usage_basis,
+        "license_url": source.license_url,
+        "permission_status": source.permission_status,
+        "permission_evidence_reference": source.permission_evidence_reference,
+        "source_policy_version": source.source_policy_version,
+    }
+    if any(story.get(key) != value for key, value in required.items()):
+        return "stored_licensing_metadata_missing_or_stale"
+    try:
+        stored_verified_at = datetime.fromisoformat(
+            str(story.get("permission_verified_at") or "").replace("Z", "+00:00")
+        ).astimezone(timezone.utc)
+        current_verified_at = datetime.fromisoformat(
+            str(source.permission_verified_at or "").replace("Z", "+00:00")
+        ).astimezone(timezone.utc)
+    except (TypeError, ValueError):
+        return "stored_licensing_metadata_missing_or_stale"
+    if stored_verified_at != current_verified_at:
+        return "stored_licensing_metadata_missing_or_stale"
+    if story.get("attribution_author") != story.get("author"):
+        return "stored_attribution_author_mismatch"
+    if story.get("attribution_source_url") != story.get("url"):
+        return "stored_attribution_url_mismatch"
+    if story.get("adaptation_disclosure") != (
+            "AI-generated Burmese summary adapted from the linked original."):
+        return "stored_adaptation_disclosure_missing"
+    if (not source.image_reuse_allowed
+            and story.get("image_rights_status") != "excluded_third_party_or_unverified"):
+        return "stored_image_rights_invalid"
+    return None
+
+
+def stored_story_attribution(story: dict) -> tuple[dict, dict]:
+    """Return UI/provider metadata only after durable fields pass validation."""
+    exclusion = stored_story_commercial_ai_exclusion(story)
+    if exclusion:
+        raise ValueError(exclusion)
+    source = next(item for item in SOURCES if item.source_id == story["source_id"])
+    licensing = {
+        **source_licensing_metadata(source),
+        "item_license_url": None,
+        "item_rights_text": None,
+        "item_rights_verified": True,
+        "image_rights_status": story["image_rights_status"],
+        "adaptation_disclosure": story["adaptation_disclosure"],
+    }
+    attribution = {
+        "publisher": story["source"],
+        "author": story.get("attribution_author"),
+        "original_url": story["attribution_source_url"],
+        "license_url": story["license_url"],
+        "adaptation_disclosure": story["adaptation_disclosure"],
+    }
+    return licensing, attribution
 
 HEALTH: dict[str, dict] = {s.source_id: {"last_attempt": None, "last_success": None,
     "last_http_status": None, "failure_category": "not_checked", "parsed": 0,

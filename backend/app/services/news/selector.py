@@ -7,6 +7,10 @@ from .clustering import cluster_stories
 from .ranker import rank_candidates
 from .relevance import calculate_relevance_score, is_relevant
 from .personalization import interest_bonus
+from .rss_registry import (
+    stored_story_attribution,
+    stored_story_commercial_ai_exclusion,
+)
 
 
 # ============================================================
@@ -72,7 +76,15 @@ def select_publisher_balanced(clusters, limit, max_per_publisher=MAX_STORIES_PER
     """Keep ranked cluster leaders while preferring more publisher variety."""
     leaders = [
         {**cluster[0], 'supporting_sources': [
-            {key: story.get(key) for key in ('id', 'category_id', 'title', 'description', 'source', 'url', 'image_url', 'published_at')}
+            {key: story.get(key) for key in (
+                'id', 'category_id', 'title', 'description', 'source', 'url',
+                'image_url', 'author', 'published_at', 'source_id', 'usage_basis',
+                'license_url', 'permission_status', 'permission_evidence_reference',
+                'permission_verified_at', 'attribution_author',
+                'attribution_source_url', 'adaptation_disclosure',
+                'image_rights_status', 'source_policy_version', 'licensing',
+                'attribution',
+            )}
             for story in cluster[1:4]]}
         for cluster in clusters if cluster
     ]
@@ -389,7 +401,18 @@ async def select_recent_stories(
                     image_url,
                     author,
                     published_at,
-                    created_at
+                    created_at,
+                    source_id,
+                    usage_basis,
+                    license_url,
+                    permission_status,
+                    permission_evidence_reference,
+                    permission_verified_at,
+                    attribution_author,
+                    attribution_source_url,
+                    adaptation_disclosure,
+                    image_rights_status,
+                    source_policy_version
                     """
                 )
                 .eq(
@@ -456,6 +479,19 @@ async def select_recent_stories(
 
             if (story.get('source') or '').casefold().strip() in hidden_publishers:
                 continue
+
+            # Hosted staging/production must never send unverified publisher
+            # material to a commercial AI provider. Local test fixtures remain
+            # unaffected; APP_ENV is mandatory in hosted configuration.
+            if (os.getenv("APP_ENV") in {"staging", "production"}
+                    and stored_story_commercial_ai_exclusion(story)):
+                continue
+            if os.getenv("APP_ENV") in {"staging", "production"}:
+                licensing, attribution = stored_story_attribution(story)
+                story["licensing"] = licensing
+                story["attribution"] = attribution
+                if story.get("image_rights_status") != "verified":
+                    story["image_url"] = None
 
             title = (
                 story.get(

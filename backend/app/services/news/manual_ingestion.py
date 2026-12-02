@@ -8,17 +8,72 @@ from uuid import uuid4
 
 from app.lib.supabase import create_supabase_client
 from .approved_batch import build_approved_batch, validate_approved_batch
-from .rss_processing import canonical_article_url, classify, normalize_entry, similar_story, title_fingerprint, title_specific_tokens
-from .rss_registry import HEALTH, SOURCES, load_health, record_health, save_health
+from .rss_processing import (
+    canonical_article_url,
+    classify,
+    licensing_database_fields,
+    normalize_entry,
+    similar_story,
+    title_fingerprint,
+    title_specific_tokens,
+)
+from .rss_registry import (
+    HEALTH,
+    SOURCES,
+    article_licensing_metadata,
+    commercial_ai_source_exclusion,
+    load_health,
+    record_health,
+    save_health,
+    source_licensing_metadata,
+)
 from .safe_rss import FeedFailure, fetch_feed, parse_feed
 
 logger = logging.getLogger(__name__)
 MAX_CONCURRENT_SOURCES = 4
 MAX_STORIES_PER_SOURCE = 50
 MAX_GLOBAL_STORIES = 100
+MAX_COMMERCIAL_STORIES_PER_PUBLISHER = 3
 MAX_EXISTING_ROWS = 5000
 DEFAULT_MAX_AGE_HOURS = 24
 MAX_MAX_AGE_HOURS = 168
+
+
+def resolve_ingestion_scope(source_ids: list[str] | tuple[str, ...] | None,
+                            category_slugs: list[str] | tuple[str, ...] | None):
+    """Resolve an explicit, registry-backed RSS scope before auth or network work."""
+    requested_sources = tuple(source_ids or ())
+    requested_categories = tuple(category_slugs or ())
+    if not requested_sources or not requested_categories:
+        raise ValueError("Explicit source and category allowlists are required")
+    if len(set(requested_sources)) != len(requested_sources):
+        raise ValueError("Source allowlist contains duplicates")
+    if len(set(requested_categories)) != len(requested_categories):
+        raise ValueError("Category allowlist contains duplicates")
+
+    registry = {source.source_id: source for source in SOURCES}
+    if set(requested_sources) - set(registry):
+        raise ValueError("Source allowlist contains unknown source IDs")
+    allowed_categories = {
+        "myanmar", "technology", "football", "business", "world",
+        "crypto", "psychology", "horoscope",
+    }
+    if set(requested_categories) - allowed_categories:
+        raise ValueError("Category allowlist contains invalid categories")
+
+    selected_sources = tuple(registry[source_id] for source_id in requested_sources)
+    if any(not source.enabled for source in selected_sources):
+        raise ValueError("Source allowlist contains disabled sources")
+    incompatible = []
+    for source in selected_sources:
+        declared = {source.primary_category, *source.secondary_categories}
+        if source.primary_category in {"legal", "asia_pacific"}:
+            declared.add("world")
+        if declared.isdisjoint(requested_categories):
+            incompatible.append(source.source_id)
+    if incompatible:
+        raise ValueError("Source and category allowlists are incompatible")
+    return selected_sources, frozenset(requested_categories)
 
 
 class IngestionDiagnosticError(RuntimeError):
@@ -101,6 +156,19 @@ def select_category_source_balanced(candidates: list[tuple], limit: int) -> list
     return remaining
 
 
+def cap_candidates_per_publisher(candidates: list[tuple], limit: int = MAX_COMMERCIAL_STORIES_PER_PUBLISHER) -> list[tuple]:
+    """Apply the commercial briefing publisher cap before immutable selection."""
+    selected = []
+    counts: dict[str, int] = {}
+    for candidate in candidates:
+        publisher = str(candidate[1].get("source") or "").casefold().strip()
+        if counts.get(publisher, 0) >= limit:
+            continue
+        counts[publisher] = counts.get(publisher, 0) + 1
+        selected.append(candidate)
+    return selected
+
+
 def _load_reference_data(client):
     rows = (client.table("categories").select("id,slug")
             .eq("active", True).execute().data or [])
@@ -127,6 +195,8 @@ def _load_reference_data(client):
 async def run_manual_ingestion(*, limit_per_feed: int = 20, max_inserts: int = 100,
                                write: bool = False, retry_failed_sources: bool = False,
                                max_age_hours: int = DEFAULT_MAX_AGE_HOURS,
+                               source_ids: list[str] | tuple[str, ...] | None = None,
+                               category_slugs: list[str] | tuple[str, ...] | None = None,
                                _progress: dict | None = None) -> dict:
     progress = _progress if _progress is not None else {}
     progress.update({"stage": "argument_validation", "database_write_attempted": False,
@@ -136,6 +206,13 @@ async def run_manual_ingestion(*, limit_per_feed: int = 20, max_inserts: int = 1
         raise ValueError("Article limits exceed the staging safety bounds")
     if not 1 <= max_age_hours <= MAX_MAX_AGE_HOURS:
         raise ValueError("The publication window must be between 1 and 168 hours")
+    explicit_scope = source_ids is not None or category_slugs is not None
+    if explicit_scope:
+        selected_sources, requested_categories = resolve_ingestion_scope(source_ids, category_slugs)
+    else:
+        # Preserve the internal API for existing offline callers. The staging
+        # CLI always supplies and requires an explicit scope.
+        selected_sources, requested_categories = tuple(SOURCES), None
     if write:
         raise IngestionDiagnosticError("approval_validation", "immutable_batch_required",
                                        "live_feed_write_mode_is_disabled")
@@ -162,10 +239,15 @@ async def run_manual_ingestion(*, limit_per_feed: int = 20, max_inserts: int = 1
         raise IngestionDiagnosticError("reference_data_read", "database_read_failure",
                                        "staging_reference_data_query_failed", error=error) from None
     valid_slugs = set(category_ids)
+    if requested_categories is not None and not requested_categories.issubset(valid_slugs):
+        raise IngestionDiagnosticError("reference_data_validation", "missing_requested_categories",
+                                       "requested_staging_categories_are_unavailable")
+    classification_slugs = set(requested_categories or valid_slugs)
     semaphore = asyncio.Semaphore(MAX_CONCURRENT_SOURCES)
     source_results: list[dict] = []
 
     async def inspect_source(source):
+        licensing_exclusion = commercial_ai_source_exclusion(source)
         base = {"source_id": source.source_id, "source": source.name, "url": source.url,
                 "candidate_url": source.candidate_url or source.url,
                 "enabled": source.enabled, "disabled_reason": source.disabled_reason,
@@ -173,16 +255,24 @@ async def run_manual_ingestion(*, limit_per_feed: int = 20, max_inserts: int = 1
                 "feed_parse_result": "not_attempted", "fetch_duration_ms": None,
                 "evaluated": 0, "valid": 0, "valid_recent": 0, "valid_undated": 0,
                 "inserted": 0, "duplicates": 0, "rejected": 0, "rejected_uncategorized": 0,
+                "rejected_licensing": 0,
                 "eligible": 0, "proposed": 0, "valid_by_category": {},
                 "valid_recent_by_category": {}, "valid_undated_by_category": {},
                 "rejected_by_category": {}, "duplicate_by_category": {},
                 "eligible_by_category": {}, "proposed_by_category": {},
                 "failure_category": None, "database_error_code": None,
-                "database_write_failures": 0, "articles": []}
+                "database_write_failures": 0,
+                "licensing": source_licensing_metadata(source),
+                "commercial_ai_eligible": licensing_exclusion is None,
+                "licensing_exclusion_reason": licensing_exclusion,
+                "articles": []}
         if not source.enabled:
             prior_health = HEALTH[source.source_id]
             base["http_status"] = prior_health.get("last_http_status")
             base["failure_category"] = source.disabled_reason or "disabled_by_operator"
+            return base
+        if licensing_exclusion:
+            base["failure_category"] = licensing_exclusion
             return base
         health = HEALTH[source.source_id]
         cooldown_active = (isinstance(health.get("retry_after_epoch"), (int, float))
@@ -223,7 +313,7 @@ async def run_manual_ingestion(*, limit_per_feed: int = 20, max_inserts: int = 1
             return base
 
     progress["stage"] = "feed_fetch_and_validation"
-    source_results = list(await asyncio.gather(*(inspect_source(source) for source in SOURCES)))
+    source_results = list(await asyncio.gather(*(inspect_source(source) for source in selected_sources)))
     now = datetime.now(timezone.utc)
     candidates = []
     staged_seen: list[dict] = []
@@ -244,12 +334,24 @@ async def run_manual_ingestion(*, limit_per_feed: int = 20, max_inserts: int = 1
     max_age = timedelta(hours=max_age_hours)
 
     for result in source_results:
-        source = next(item for item in SOURCES if item.source_id == result["source_id"])
+        source = next(item for item in selected_sources if item.source_id == result["source_id"])
         for raw in result.pop("articles", []):
-            article = normalize_entry(raw, source, valid_slugs, now)
+            _licensing, licensing_exclusion = article_licensing_metadata(
+                source, item_license_url=raw.get("item_license_url"),
+                item_rights_text=raw.get("item_rights_text"),
+                third_party_text=raw.get("third_party_text") is True,
+            )
+            if licensing_exclusion:
+                result["rejected"] += 1
+                result["rejected_licensing"] += 1
+                continue
+            article = normalize_entry(
+                raw, source, classification_slugs, now,
+                require_commercial_ai_rights=True,
+            )
             if not article:
                 result["rejected"] += 1
-                rejected_category, _ = classify(raw, source, valid_slugs)
+                rejected_category, _ = classify(raw, source, classification_slugs)
                 if rejected_category:
                     result["rejected_by_category"][rejected_category] = result["rejected_by_category"].get(rejected_category, 0) + 1
                 else:
@@ -299,10 +401,12 @@ async def run_manual_ingestion(*, limit_per_feed: int = 20, max_inserts: int = 1
                    "description": article["description"], "url": article["url"],
                    "image_url": article["image_url"], "author": article["author"],
                    "published_at": article["published_at"], "content_hash": article["content_hash"],
-                   "title_hash": article["title_hash"]}
+                   "title_hash": article["title_hash"],
+                   **licensing_database_fields(article)}
             candidates.append((result, article, row))
 
-    proposed = select_category_source_balanced(candidates, max_inserts)
+    capped_candidates = cap_candidates_per_publisher(candidates)
+    proposed = select_category_source_balanced(capped_candidates, max_inserts)
     for result, article, _ in proposed:
         result["proposed"] += 1
         category = article["category_slug"]
@@ -314,7 +418,9 @@ async def run_manual_ingestion(*, limit_per_feed: int = 20, max_inserts: int = 1
                           "publication_date_unknown": article["publication_date_unknown"],
                           "category": article["category_slug"], "category_id": row["category_id"],
                           "topic_group": article["topic_group"], "language": article["language"],
-                          "content_hash": row["content_hash"], "title_hash": row["title_hash"]}
+                          "content_hash": row["content_hash"], "title_hash": row["title_hash"],
+                          "licensing": article["licensing"],
+                          "attribution": article["attribution"]}
                          for _, article, row in proposed]
     for result in source_results:
         if result["feed_parse_result"] == "ok":
@@ -342,14 +448,19 @@ async def run_manual_ingestion(*, limit_per_feed: int = 20, max_inserts: int = 1
                    "topic_group": article["topic_group"],
                    "language": article["language"],
                    "publication_date_unknown": article["publication_date_unknown"],
+                   "licensing": article["licensing"],
+                   "attribution": article["attribution"],
                    "row": row}
                   for result, article, row in proposed]
     limits = {"per_source": limit_per_feed, "global": max_inserts,
               "max_age_hours": max_age_hours}
+    if explicit_scope:
+        limits.update(source_ids=[source.source_id for source in selected_sources],
+                      categories=sorted(requested_categories))
     approved_batch, batch_sha256 = build_approved_batch(run_id=run_id, rows=batch_rows, limits=limits)
     progress["stage"] = "dry_run_complete"
     summary = {"run_id": run_id, "environment": "staging", "dry_run": not write,
-               "total_sources": len(SOURCES), "successful_sources": sum(x["failure_category"] is None for x in source_results),
+               "total_sources": len(selected_sources), "successful_sources": sum(x["failure_category"] is None for x in source_results),
                "failed_or_disabled_sources": sum(x["failure_category"] is not None for x in source_results),
                "limits": limits,
                "created_at": approved_batch["created_at"],
@@ -357,7 +468,11 @@ async def run_manual_ingestion(*, limit_per_feed: int = 20, max_inserts: int = 1
                "batch_sha256": batch_sha256,
                "approved_batch": approved_batch,
                "total_runtime_ms": round((datetime.now(timezone.utc)-started).total_seconds()*1000),
-               "totals": {**totals, "over_global_limit": max(0, len(candidates) - len(proposed))},
+               "totals": {
+                   **totals,
+                   "over_publisher_limit": len(candidates) - len(capped_candidates),
+                   "over_global_limit": max(0, len(capped_candidates) - len(proposed)),
+               },
                "database_write": {
                    "attempted": False,
                    "rows_attempted": progress["rows_attempted"],
@@ -370,12 +485,22 @@ async def run_manual_ingestion(*, limit_per_feed: int = 20, max_inserts: int = 1
                "proposed": proposed_metadata,
                "category_counts": category_counts,
                "category_mapping_counts": {slug: category_counts[slug]["proposed"] for slug in sorted(valid_slugs)},
+               "licensing_summary": {
+                   "eligible_sources": [item["source_id"] for item in source_results
+                                        if item["commercial_ai_eligible"]],
+                   "excluded_sources": [
+                       {"source_id": item["source_id"],
+                        "reason": item["licensing_exclusion_reason"]}
+                       for item in source_results if item["licensing_exclusion_reason"]
+                   ],
+                   "proposed_rows": len(proposed),
+               },
                "sources": [{**{key: value for key, value in result.items() if key != "articles"},
                             **{key: HEALTH[result["source_id"]][key] for key in
                                ("last_attempt", "last_success", "last_http_status")}}
                            for result in source_results]}
     logger.info("RSS preparation complete: run_id=%s sources=%s succeeded=%s parsed=%s valid=%s duplicates=%s proposed=%s",
-                run_id, len(SOURCES), summary["successful_sources"], totals["parsed"], totals["valid"],
+                run_id, len(selected_sources), summary["successful_sources"], totals["parsed"], totals["valid"],
                 totals["duplicates"], len(proposed))
     progress["stage"] = "health_state_persist"
     save_health()
@@ -472,6 +597,7 @@ async def import_approved_batch(*, batch: dict, expected_digest: str, expected_r
             "source_id": item["source_id"], "source": row["source"],
             "category": item["category_slug"], "inserted": 0, "skipped": 0,
             "rejected": 0, "failed": 0, "rows_attempted": 0,
+            "licensing": item["licensing"], "attribution": item["attribution"],
         })
         category_result = category_results.setdefault(item["category_slug"], {
             "inserted": 0, "skipped": 0, "rejected": 0, "failed": 0,

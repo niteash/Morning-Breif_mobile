@@ -1,5 +1,6 @@
 """Deterministic RSS ingestion and staging boundary tests; all networks are mocked."""
 import asyncio
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 import gzip
 import json
@@ -14,7 +15,16 @@ from app.services.news.rss_registry import SOURCES
 from app.services.news.safe_rss import FetchResult
 
 NOW = datetime.now(timezone.utc).replace(microsecond=0)
-TECH = next(source for source in SOURCES if source.source_id == "techcrunch")
+TECH = replace(
+    next(source for source in SOURCES if source.source_id == "techcrunch"),
+    usage_basis="test_fixture_permission",
+    license_url="https://example.test/license",
+    commercial_ai_summary_allowed=True,
+    permission_status="verified",
+    permission_evidence_reference="test://fixture",
+    permission_verified_at="2026-12-02T00:00:00Z",
+    source_policy_version="test-v1",
+)
 
 
 @pytest.fixture(autouse=True)
@@ -210,7 +220,8 @@ def test_missing_and_timezone_naive_publication_dates_are_not_fabricated():
 
 
 def _entry(title, url="https://techcrunch.com/a", date=NOW.isoformat()):
-    return {"title": title, "url": url, "guid": None, "published_raw": date, "description": None,
+    return {"title": title, "url": url, "guid": None, "published_raw": date,
+            "description": "A substantive description supplied by the approved RSS feed.",
             "author": None, "image_url": None}
 
 
@@ -247,12 +258,13 @@ def test_legal_topics_map_to_existing_world_category_and_undated_is_explicit():
     assert normalized["published_at"] is None and normalized["publication_date_unknown"] is True
 
 
-def test_source_registry_contains_all_31_exact_candidates():
-    assert len(SOURCES) == len({s.source_id for s in SOURCES}) == 31
+def test_source_registry_contains_legacy_feeds_and_new_licensing_candidates():
+    assert len(SOURCES) == len({s.source_id for s in SOURCES}) == 35
     assert all(s.url.startswith(("http://", "https://")) and s.publisher_domain for s in SOURCES)
     assert all(s.fetch_interval_minutes >= 5 and s.max_entries <= 100 for s in SOURCES)
     from app.services.news.sources import NEWS_SOURCES
-    assert {s.candidate_url or s.url for s in SOURCES} == {s["url"] for s in NEWS_SOURCES}
+    legacy_urls = {s["url"] for s in NEWS_SOURCES}
+    assert legacy_urls.issubset({s.candidate_url or s.url for s in SOURCES})
     assert next(s for s in SOURCES if s.source_id == "the_next_web").enabled is False
     assert next(s for s in SOURCES if s.source_id == "e27").enabled is False
 
@@ -350,7 +362,8 @@ def test_cli_rejects_non_staging_environment_before_invoking_pipeline(monkeypatc
     monkeypatch.setenv("GEMINI_API_KEY", "")
     invoked = Mock(side_effect=AssertionError("rejected target must not run"))
     monkeypatch.setattr(cli, "run_manual_ingestion", invoked)
-    assert cli.main(["--environment", "staging", "--dry-run"]) == 1
+    assert cli.main(["--environment", "staging", "--dry-run", "--max-inserts", "12",
+                     "--source-id", "techcrunch", "--category", "technology"]) == 1
     invoked.assert_not_called()
     error = json.loads(capsys.readouterr().err)
     assert error["stage"] == "environment_guard"
@@ -400,7 +413,8 @@ def test_cli_reports_reference_database_connection_failure_without_exception_det
     monkeypatch.setattr(ingestion, "_load_reference_data",
                         Mock(side_effect=RuntimeError("dsn=password=never-print-this")))
     monkeypatch.setenv("RSS_IMPORT_ACCESS_TOKEN", "fixture-authenticated-operator-jwt")
-    assert cli.main(["--environment", "staging", "--dry-run"]) == 1
+    assert cli.main(["--environment", "staging", "--dry-run", "--max-inserts", "12",
+                     "--source-id", "techcrunch", "--category", "technology"]) == 1
     error = json.loads(capsys.readouterr().err)
     assert error["stage"] == "reference_data_read"
     assert error["error_category"] == "database_read_failure"
@@ -492,7 +506,7 @@ def test_existing_tracking_url_and_cross_publisher_similar_title_are_deduplicate
     assert summary["proposed"] == []
 
 
-def test_obvious_promotional_copy_is_rejected_but_short_breaking_news_is_kept():
+def test_obvious_promotional_copy_and_headline_only_news_are_rejected():
     promotional = rss_processing.normalize_entry(
         {**_entry("New product launch", "https://techcrunch.com/ad"), "description": "Sponsored content from the partner"},
         TECH, {"technology", "business", "football", "myanmar", "world"}, NOW)
@@ -500,7 +514,7 @@ def test_obvious_promotional_copy_is_rejected_but_short_breaking_news_is_kept():
         {**_entry("Flooding closes Yangon highway", "https://techcrunch.com/news"), "description": None},
         TECH, {"technology", "business", "football", "myanmar", "world"}, NOW)
     assert promotional is None
-    assert breaking is not None
+    assert breaking is None
 
 
 def test_briefing_selection_caps_a_publisher_when_other_publishers_are_available():

@@ -15,6 +15,7 @@ from app.services.tts.duration import audio_duration_seconds
 
 from app.services.briefing.validation import validate_script
 from app.services.briefing.quality import evaluate_narration
+from app.services.news.rss_registry import stored_story_commercial_ai_exclusion
 
 
 logger = logging.getLogger(__name__)
@@ -47,6 +48,15 @@ def generate_combined_audio(user_id: str, date: str, categories: list[dict],
     if not any((story.get("title") or "").strip()
                for group in categories for story in group.get("stories", [])):
         raise ValueError("No usable news stories are available")
+    if os.getenv("APP_ENV") in {"staging", "production"}:
+        for group in categories:
+            for story in group.get("stories", []):
+                sources = [story, *story.get("supporting_sources", [])]
+                if any(stored_story_commercial_ai_exclusion(item) for item in sources):
+                    raise PipelineStageError(
+                        "source_licensing",
+                        ValueError("Selected source licensing is missing, stale, or restricted"),
+                    )
     metadata = None
     if os.getenv('BRIEFING_SOURCES_ENABLED', 'true') == 'true':
         from app.services.ai.gemini import generate_grounded_briefing

@@ -12,24 +12,31 @@ import uuid
 from .rss_processing import (
     article_url_allowed,
     classify,
+    licensing_database_fields,
     normalize_entry,
     similar_story,
 )
-from .rss_registry import SOURCES
+from .rss_registry import SOURCES, article_licensing_metadata, source_licensing_metadata
 
 STAGING_PROJECT_REF = "wwtntxknfjagdjdgiaxu"
-BATCH_SCHEMA_VERSION = 2
+BATCH_SCHEMA_VERSION = 3
 BATCH_TTL = timedelta(hours=1)
 MAX_BATCH_FILE_BYTES = 4 * 1024 * 1024
 MAX_PER_SOURCE = 50
 MAX_GLOBAL_ROWS = 100
+MAX_ROWS_PER_PUBLISHER = 3
 MAX_AGE_HOURS = 168
 DATABASE_ROW_FIELDS = frozenset({
     "category_id", "source", "title", "description", "url", "image_url",
     "author", "published_at", "content_hash", "title_hash",
+    "source_id", "usage_basis", "license_url", "permission_status",
+    "permission_evidence_reference", "permission_verified_at",
+    "attribution_author", "attribution_source_url", "adaptation_disclosure",
+    "image_rights_status", "source_policy_version",
 })
 APPROVED_ROW_FIELDS = frozenset({
-    "source_id", "category_slug", "topic_group", "language", "publication_date_unknown", "row",
+    "source_id", "category_slug", "topic_group", "language", "publication_date_unknown",
+    "licensing", "attribution", "row",
 })
 
 
@@ -67,6 +74,7 @@ def source_registry_digest(sources=None) -> str:
             "language": source.language,
             "geographic_relevance": source.geographic_relevance,
             "enabled": source.enabled,
+            "licensing": source_licensing_metadata(source),
         })
     return hashlib.sha256(_canonical_bytes(registry)).hexdigest()
 
@@ -112,6 +120,8 @@ def proposal_projection(rows: list[dict]) -> list[dict]:
             "language": item["language"],
             "content_hash": row["content_hash"],
             "title_hash": row["title_hash"],
+            "licensing": item["licensing"],
+            "attribution": item["attribution"],
         })
     return projected
 
@@ -173,7 +183,9 @@ def read_approved_report(path_text: str | Path, reports_dir: Path, *,
         raise ApprovedBatchError("approved_digest_mismatch", "batch_digest_does_not_match_explicit_approval")
     if report.get("environment") != "staging" or report.get("dry_run") is not True:
         raise ApprovedBatchError("approved_report_invalid", "only_staging_dry_run_reports_are_importable")
-    if report.get("total_sources") != len(SOURCES):
+    scoped_sources = expected_limits.get("source_ids")
+    expected_source_count = len(scoped_sources) if isinstance(scoped_sources, list) else len(SOURCES)
+    if report.get("total_sources") != expected_source_count:
         raise ApprovedBatchError("approved_report_invalid", "source_registry_count_does_not_match")
     if report.get("run_id") != batch.get("run_id") or report.get("run_id") != expected_run_id:
         raise ApprovedBatchError("approved_run_id_mismatch", "confirmation_id_does_not_match_batch")
@@ -237,6 +249,26 @@ def validate_approved_batch(batch: dict, *, expected_run_id: str, expected_diges
             or type(limits.get("global")) is not int or not 1 <= limits["global"] <= MAX_GLOBAL_ROWS
             or type(limits.get("max_age_hours")) is not int or not 1 <= limits["max_age_hours"] <= MAX_AGE_HOURS):
         raise ApprovedBatchError("approved_limits_invalid", "limits_exceed_staging_safety_bounds")
+    scoped_source_ids = limits.get("source_ids")
+    scoped_categories = limits.get("categories")
+    legacy_unscoped_limits = scoped_source_ids is None and scoped_categories is None
+    if legacy_unscoped_limits:
+        # Legacy offline fixtures remain readable; the staging CLI requires
+        # both fields and binds them into every newly approved report.
+        scoped_source_ids = [source.source_id for source in SOURCES]
+        scoped_categories = sorted(category_ids)
+    elif (not isinstance(scoped_source_ids, list) or not scoped_source_ids
+          or any(not isinstance(value, str) for value in scoped_source_ids)
+          or len(scoped_source_ids) != len(set(scoped_source_ids))
+          or not isinstance(scoped_categories, list) or not scoped_categories
+          or any(not isinstance(value, str) for value in scoped_categories)
+          or scoped_categories != sorted(set(scoped_categories))):
+        raise ApprovedBatchError("approved_limits_invalid", "explicit_scope_is_missing_or_invalid")
+    registry_sources = {source.source_id: source for source in SOURCES}
+    if (not legacy_unscoped_limits and (set(scoped_source_ids) - set(registry_sources)
+            or any(not registry_sources[source_id].enabled for source_id in scoped_source_ids)
+            or set(scoped_categories) - set(category_ids))):
+        raise ApprovedBatchError("approved_limits_invalid", "explicit_scope_is_not_registry_backed")
     created = _parse_utc(batch.get("created_at"))
     expires = _parse_utc(batch.get("expires_at"))
     if not created or not expires or expires <= created or expires - created > BATCH_TTL:
@@ -253,11 +285,12 @@ def validate_approved_batch(batch: dict, *, expected_run_id: str, expected_diges
         raise ApprovedBatchError("approved_batch_invalid", "row_count_is_empty_or_exceeds_global_limit",
                                  rejected_rows=len(rows) if isinstance(rows, list) else 0)
 
-    sources = {source.source_id: source for source in SOURCES}
+    sources = registry_sources
     slugs = set(category_ids)
     seen_urls: set[str] = set()
     seen_hashes: set[str] = set()
     source_counts: dict[str, int] = {}
+    publisher_counts: dict[str, int] = {}
     normalized_rows = []
     seen_articles: list[dict] = []
     rejected = 0
@@ -267,15 +300,41 @@ def validate_approved_batch(batch: dict, *, expected_run_id: str, expected_diges
             continue
         source = sources.get(item.get("source_id"))
         row = item.get("row")
-        if not source or not source.enabled or not isinstance(row, dict) or set(row) != DATABASE_ROW_FIELDS:
+        if (not source or source.source_id not in scoped_source_ids or not source.enabled
+                or not isinstance(row, dict) or set(row) != DATABASE_ROW_FIELDS):
+            rejected += 1
+            continue
+        licensing = item.get("licensing")
+        attribution = item.get("attribution")
+        if not isinstance(licensing, dict) or not isinstance(attribution, dict):
+            rejected += 1
+            continue
+        expected_licensing, licensing_exclusion = article_licensing_metadata(
+            source, item_license_url=licensing.get("item_license_url"),
+            item_rights_text=licensing.get("item_rights_text"),
+        )
+        expected_attribution = {
+            "publisher": source.name,
+            "author": row.get("author"),
+            "original_url": row.get("url"),
+            "license_url": expected_licensing["license_url"],
+            "adaptation_disclosure": expected_licensing["adaptation_disclosure"],
+        }
+        if licensing_exclusion or licensing != expected_licensing or attribution != expected_attribution:
             rejected += 1
             continue
         source_counts[item["source_id"]] = source_counts.get(item["source_id"], 0) + 1
         if source_counts[item["source_id"]] > limits["per_source"]:
             rejected += 1
             continue
+        publisher_key = str(row.get("source") or "").casefold().strip()
+        publisher_counts[publisher_key] = publisher_counts.get(publisher_key, 0) + 1
+        if publisher_counts[publisher_key] > MAX_ROWS_PER_PUBLISHER:
+            rejected += 1
+            continue
         if (item.get("publication_date_unknown") is not False
                 or item.get("category_slug") not in slugs
+                or item.get("category_slug") not in scoped_categories
                 or row.get("category_id") != category_ids.get(item.get("category_slug"))
                 or row.get("source") != source.name):
             rejected += 1
@@ -301,7 +360,9 @@ def validate_approved_batch(batch: dict, *, expected_run_id: str, expected_diges
             "title": title, "description": description, "url": url,
             "author": row.get("author"), "image_url": row.get("image_url"),
             "published_raw": published.isoformat(),
-        }, source, slugs, current)
+            "item_license_url": licensing.get("item_license_url"),
+            "item_rights_text": licensing.get("item_rights_text"),
+        }, source, slugs, current, require_commercial_ai_rights=True)
         topic_group = classify({"title": title, "description": description}, source, slugs)[1]
         language = ("my" if any("\u1000" <= char <= "\u109f" for char in title + (description or ""))
                     else source.language)
@@ -311,6 +372,7 @@ def validate_approved_batch(batch: dict, *, expected_run_id: str, expected_diges
             "url": normalized["url"], "image_url": normalized["image_url"],
             "author": normalized["author"], "published_at": normalized["published_at"],
             "content_hash": normalized["content_hash"], "title_hash": normalized["title_hash"],
+            **licensing_database_fields(normalized),
         } if normalized else None)
         if (not expected_row or expected_row != row
                 or normalized["category_slug"] != item["category_slug"]
@@ -328,7 +390,8 @@ def validate_approved_batch(batch: dict, *, expected_run_id: str, expected_diges
         seen_hashes.add(row["content_hash"])
         seen_articles.append(article)
         normalized_rows.append({"source_id": source.source_id, "category_slug": item["category_slug"],
-                                "row": row, "article": article})
+                                "row": row, "article": article,
+                                "licensing": licensing, "attribution": attribution})
     if rejected:
         raise ApprovedBatchError("approved_rows_rejected", "one_or_more_snapshot_rows_failed_policy_validation",
                                  rejected_rows=rejected)

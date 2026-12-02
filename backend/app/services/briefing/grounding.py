@@ -48,7 +48,11 @@ def validate_grounded_result(result, categories):
             if url.scheme not in ('http', 'https') or not url.hostname or url.username or url.password:
                 raise ValueError('Missing or unsafe publisher URL')
             sources.append({
-                **{key: story.get(key) for key in ('id','title','source','url','description','published_at')},
+                **{key: story.get(key) for key in (
+                    'id', 'title', 'source', 'url', 'description', 'published_at',
+                    'author', 'source_id', 'licensing', 'attribution',
+                    'adaptation_disclosure',
+                )},
                 'image_url': _safe_image_url(story.get('image_url')),
             })
             # Retain alternate reports of this event from the selected cluster.
@@ -62,7 +66,11 @@ def validate_grounded_result(result, categories):
                     raise ValueError('Invalid supporting source')
                 if related['id'] not in {item['id'] for item in sources}:
                     sources.append({
-                        **{key: related.get(key) for key in ('id','title','source','url','description','published_at')},
+                        **{key: related.get(key) for key in (
+                            'id', 'title', 'source', 'url', 'description',
+                            'published_at', 'author', 'source_id', 'licensing',
+                            'attribution', 'adaptation_disclosure',
+                        )},
                         'image_url': _safe_image_url(related.get('image_url')),
                     })
         narration = section.get('narration')

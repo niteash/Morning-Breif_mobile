@@ -330,7 +330,7 @@ def clean_feed_text(value: object, limit: int) -> str | None:
     return text[:limit] or None
 
 
-def extract_feed_excerpt(entry, limit: int = 2400) -> str | None:
+def extract_feed_excerpt(entry, limit: int = 2400, *, include_content: bool = True) -> str | None:
     """Use the richest text already supplied by the approved RSS response.
 
     This never fetches the article page. It sanitizes summary/description and
@@ -338,11 +338,12 @@ def extract_feed_excerpt(entry, limit: int = 2400) -> str | None:
     most informative bounded candidate. Feed markup remains untrusted input.
     """
     values = [entry.get("summary"), entry.get("description")]
-    values.extend(
-        item.get("value")
-        for item in (entry.get("content") or [])
-        if isinstance(item, dict)
-    )
+    if include_content:
+        values.extend(
+            item.get("value")
+            for item in (entry.get("content") or [])
+            if isinstance(item, dict)
+        )
     candidates = {
         cleaned
         for value in values
@@ -350,6 +351,30 @@ def extract_feed_excerpt(entry, limit: int = 2400) -> str | None:
         and cleaned.casefold() not in {"comment", "comments", "read more"}
     }
     return max(candidates, key=lambda value: (len(value), value)) if candidates else None
+
+
+def extract_item_license_url(entry) -> str | None:
+    """Read an explicit item-level license link from the feed only."""
+    candidates = [entry.get("license")]
+    candidates.extend(
+        item.get("href") or item.get("url")
+        for item in (entry.get("links") or [])
+        if isinstance(item, dict) and str(item.get("rel") or "").casefold() == "license"
+    )
+    for value in candidates:
+        if isinstance(value, dict):
+            value = value.get("href") or value.get("url")
+        if isinstance(value, str) and value.strip().startswith("https://"):
+            return value.strip()[:1000]
+    return None
+
+
+def extract_item_rights_text(entry) -> str | None:
+    """Retain an explicit item rights notice for override detection."""
+    for value in (entry.get("rights"), entry.get("copyright")):
+        if cleaned := clean_feed_text(value, 1000):
+            return cleaned
+    return None
 
 
 def parse_feed(body: bytes, source: FeedSource) -> list[dict]:
@@ -366,13 +391,17 @@ def parse_feed(body: bytes, source: FeedSource) -> list[dict]:
             published = entry.get("published_parsed") or entry.get("updated_parsed")
         entries.append({
             "title": clean_feed_text(entry.get("title"), 500),
-            "description": extract_feed_excerpt(entry),
+            "description": extract_feed_excerpt(
+                entry, include_content=not source.publisher_summary_only
+            ),
             "url": link,
             "guid": str(entry.get("id") or entry.get("guid") or "")[:1000] or None,
             "guid_is_link": bool(entry.get("guidislink")),
             "published_raw": published,
             "author": clean_feed_text(entry.get("author"), 160),
             "image_url": extract_feed_image(entry),
+            "item_license_url": extract_item_license_url(entry),
+            "item_rights_text": extract_item_rights_text(entry),
         })
     return entries
 

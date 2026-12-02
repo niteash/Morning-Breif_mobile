@@ -1,5 +1,6 @@
 """Immutable staging batch integrity, policy, retry and idempotency tests."""
 import asyncio
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 import json
 import threading
@@ -19,13 +20,29 @@ from app.services.news.approved_batch import (
     validate_approved_batch,
 )
 from app.services.news.rss_registry import SOURCES
-from app.services.news.rss_processing import normalize_entry
+from app.services.news.rss_processing import licensing_database_fields, normalize_entry
 
 NOW = datetime.now(timezone.utc).replace(microsecond=0)
 LIMITS = {"per_source": 20, "global": 100, "max_age_hours": 24}
 CATEGORIES = {"technology": "cat-tech", "business": "cat-business", "football": "cat-football",
               "myanmar": "cat-myanmar", "world": "cat-world"}
-TECH = next(source for source in SOURCES if source.source_id == "techcrunch")
+TECH = replace(
+    next(source for source in SOURCES if source.source_id == "techcrunch"),
+    usage_basis="test_fixture_permission",
+    license_url="https://example.test/license",
+    commercial_ai_summary_allowed=True,
+    permission_status="verified",
+    permission_evidence_reference="test://fixture",
+    permission_verified_at="2026-12-02T00:00:00Z",
+    source_policy_version="test-v1",
+)
+
+
+@pytest.fixture(autouse=True)
+def verified_source_fixture(monkeypatch):
+    sources = tuple(TECH if source.source_id == TECH.source_id else source for source in SOURCES)
+    monkeypatch.setattr(approved_batch, "SOURCES", sources)
+    monkeypatch.setattr(manual_ingestion, "SOURCES", sources)
 
 
 def make_item(*, url="https://techcrunch.com/story", title="OpenAI unveils a new AI technology system",
@@ -43,11 +60,13 @@ def make_item(*, url="https://techcrunch.com/story", title="OpenAI unveils a new
         "url": normalized["url"], "image_url": normalized["image_url"],
         "author": normalized["author"], "published_at": normalized["published_at"],
         "content_hash": normalized["content_hash"], "title_hash": normalized["title_hash"],
+        **licensing_database_fields(normalized),
     }
     return {
         "source_id": TECH.source_id, "category_slug": normalized["category_slug"],
         "topic_group": normalized["topic_group"], "language": normalized["language"],
-        "publication_date_unknown": False, "row": row,
+        "publication_date_unknown": False, "licensing": normalized["licensing"],
+        "attribution": normalized["attribution"], "row": row,
     }
 
 
@@ -58,7 +77,8 @@ def make_report(rows=None, *, created_at=None, limits=None):
     batch, digest = build_approved_batch(run_id=run_id, rows=rows, limits=limits,
                                         created_at=created_at or NOW)
     report = {
-        "environment": "staging", "dry_run": True, "total_sources": len(SOURCES),
+        "environment": "staging", "dry_run": True,
+        "total_sources": len(limits.get("source_ids", SOURCES)),
         "run_id": run_id, "limits": limits, "totals": {"inserted": 0},
         "database_write": {"attempted": False, "rows_attempted": 0, "rows_committed": 0},
         "proposed": proposal_projection(rows), "approved_batch": batch,
@@ -110,7 +130,9 @@ def test_service_role_preflight_snapshot_is_not_approvable(tmp_path):
 
 def test_cli_import_uses_only_saved_batch_and_requires_explicit_digest(tmp_path, monkeypatch, capsys):
     from app.services.news import cli
-    report = make_report()
+    scoped_limits = {"per_source": 20, "global": 12, "max_age_hours": 24,
+                     "source_ids": ["techcrunch"], "categories": ["technology"]}
+    report = make_report(limits=scoped_limits)
     path = tmp_path / "approved.json"
     path.write_text(json.dumps(report), encoding="utf-8")
     monkeypatch.setattr(cli, "REPORTS_DIR", tmp_path)
@@ -140,6 +162,7 @@ def test_cli_import_uses_only_saved_batch_and_requires_explicit_digest(tmp_path,
         "--environment", "staging", "--write", "--confirm-staging-project", cli.STAGING_REF,
         "--approved-report", str(path), "--confirm-approved-run-id", report["run_id"],
         "--approve-batch-sha256", report["batch_sha256"],
+        "--max-inserts", "12", "--source-id", "techcrunch", "--category", "technology",
     ]) == 0
     assert captured["batch"] == report["approved_batch"]
     assert captured["expected_digest"] == report["batch_sha256"]
@@ -195,6 +218,29 @@ def test_policy_rejects_wrong_target_source_category_url_hash_and_stale_publicat
             confirmed_project_ref=approved_batch.STAGING_PROJECT_REF, expected_limits=LIMITS,
             category_ids=CATEGORIES, now=NOW)
     assert failure.value.category == category
+
+
+@pytest.mark.parametrize(("title", "description"), [
+    ("30 November 2026", "Volume XIII, Number 225, Monday, 30 November 2026"),
+    ("U.S. jobs, Strategy exits MSCI, Nasdaq extends hours: Crypto Week Ahead", None),
+    ("Ripple's lending system wins enough votes to bring interest payments to XRP Ledger", "   "),
+])
+def test_approved_write_revalidation_rejects_non_narratable_snapshot_rows(title, description):
+    report = make_report()
+    batch, _ = batch_from(report)
+    changed = json.loads(json.dumps(batch))
+    changed["rows"][0]["row"].update(title=title, description=description)
+    digest = batch_digest(changed)
+    with pytest.raises(ApprovedBatchError, match="one_or_more_snapshot_rows_failed_policy_validation"):
+        validate_approved_batch(
+            changed,
+            expected_run_id=changed["run_id"],
+            expected_digest=digest,
+            confirmed_project_ref=approved_batch.STAGING_PROJECT_REF,
+            expected_limits=LIMITS,
+            category_ids=CATEGORIES,
+            now=NOW,
+        )
 
 
 def test_expired_batch_and_modified_source_registry_fail_closed(monkeypatch):

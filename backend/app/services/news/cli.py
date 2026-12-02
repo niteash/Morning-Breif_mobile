@@ -11,7 +11,12 @@ from .approved_batch import (
     STAGING_PROJECT_REF,
     read_approved_report,
 )
-from .manual_ingestion import IngestionDiagnosticError, import_approved_batch, run_manual_ingestion
+from .manual_ingestion import (
+    IngestionDiagnosticError,
+    import_approved_batch,
+    resolve_ingestion_scope,
+    run_manual_ingestion,
+)
 
 STAGING_URL = "https://wwtntxknfjagdjdgiaxu.supabase.co"
 STAGING_REF = STAGING_PROJECT_REF
@@ -45,14 +50,12 @@ def _emit_failure(*, stage: str, category: str, condition: str,
 
 
 def _read_approved_report(path_text: str, run_id: str, expected_digest: str,
-                          limit_per_feed: int, max_inserts: int,
-                          max_age_hours: int) -> tuple[dict, dict]:
+                          expected_limits: dict) -> tuple[dict, dict]:
     try:
         return read_approved_report(
             path_text, REPORTS_DIR, expected_run_id=run_id,
             expected_digest=expected_digest,
-            expected_limits={"per_source": limit_per_feed, "global": max_inserts,
-                             "max_age_hours": max_age_hours},
+            expected_limits=expected_limits,
         )
     except ApprovedBatchError as error:
         raise StagingPreflightError("approval_report_validation", error.category,
@@ -70,8 +73,10 @@ def main(argv=None) -> int:
     parser.add_argument("--confirm-approved-run-id", default="")
     parser.add_argument("--approve-batch-sha256", default="")
     parser.add_argument("--limit-per-feed", type=int, default=20)
-    parser.add_argument("--max-inserts", type=int, default=100)
+    parser.add_argument("--max-inserts", type=int, default=12)
     parser.add_argument("--max-age-hours", type=int, default=24)
+    parser.add_argument("--source-id", action="append")
+    parser.add_argument("--category", action="append")
     parser.add_argument("--retry-failed-sources", action="store_true",
                         help="explicitly retry feeds still in their health cooldown")
     args = parser.parse_args(argv)
@@ -102,10 +107,23 @@ def main(argv=None) -> int:
                              or args.approve_batch_sha256):
             raise StagingPreflightError("approval_report_validation", "unexpected_approval_arguments",
                                         "approved_report_arguments_only_allowed_in_write_mode")
+        if args.max_inserts > 12 or args.max_age_hours != 24:
+            raise StagingPreflightError("argument_validation", "unsafe_batch_limits",
+                                        "staging_rss_batch_requires_24_hours_and_at_most_12_rows")
+        if not args.source_id or not args.category:
+            raise StagingPreflightError("argument_validation", "explicit_scope_required",
+                                        "source_and_category_allowlists_are_required")
+        try:
+            resolve_ingestion_scope(args.source_id, args.category)
+        except ValueError:
+            raise StagingPreflightError("argument_validation", "invalid_ingestion_scope",
+                                        "source_or_category_allowlist_is_invalid") from None
+        expected_limits = {"per_source": args.limit_per_feed, "global": args.max_inserts,
+                           "max_age_hours": args.max_age_hours,
+                           "source_ids": args.source_id,
+                           "categories": sorted(args.category)}
         approved_batch = (_read_approved_report(args.approved_report, args.confirm_approved_run_id,
-                                                args.approve_batch_sha256,
-                                                args.limit_per_feed, args.max_inserts,
-                                                args.max_age_hours)[1]
+                                                args.approve_batch_sha256, expected_limits)[1]
                           if args.write else None)
     except StagingPreflightError as error:
         _emit_failure(stage=error.stage, category=error.category, condition=error.condition)
@@ -119,8 +137,7 @@ def main(argv=None) -> int:
                 expected_digest=args.approve_batch_sha256,
                 expected_run_id=args.confirm_approved_run_id,
                 confirmed_project_ref=args.confirm_staging_project,
-                limits={"per_source": args.limit_per_feed, "global": args.max_inserts,
-                        "max_age_hours": args.max_age_hours},
+                limits=expected_limits,
                 _progress=progress,
             ))
         else:
@@ -128,6 +145,8 @@ def main(argv=None) -> int:
                                                       max_inserts=args.max_inserts,
                                                       retry_failed_sources=args.retry_failed_sources,
                                                       max_age_hours=args.max_age_hours,
+                                                      source_ids=args.source_id,
+                                                      category_slugs=args.category,
                                                       _progress=progress))
     except IngestionDiagnosticError as error:
         _emit_failure(stage=error.stage, category=error.category, condition=error.condition,

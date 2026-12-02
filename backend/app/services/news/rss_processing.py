@@ -8,11 +8,22 @@ import unicodedata
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from .relevance import calculate_relevance_score
+from .rss_registry import article_licensing_metadata
 from .safe_rss import normalize_published
 
 TRACKING_KEYS = {"fbclid", "gclid", "dclid", "mc_cid", "mc_eid", "igshid"}
 PROMOTIONAL_TEXT = re.compile(
     r"\b(?:sponsored\s+(?:content|post|story)|paid\s+partnership|advertisement|advertorial|promoted\s+post)\b",
+    re.IGNORECASE,
+)
+MONTH_NAME = (
+    r"(?:january|february|march|april|may|june|july|august|"
+    r"september|october|november|december)"
+)
+DATE_ONLY_TITLE = re.compile(
+    rf"^(?:\d{{1,2}}\s+{MONTH_NAME}\s+\d{{4}}|"
+    rf"{MONTH_NAME}\s+\d{{1,2}}(?:st|nd|rd|th)?[,]?\s+\d{{4}}|"
+    r"\d{4}[-/]\d{1,2}[-/]\d{1,2})[.]?$",
     re.IGNORECASE,
 )
 TOPICS = {
@@ -134,14 +145,26 @@ def similar_story(left: dict, right: dict, threshold: float = 0.94) -> bool:
     return False
 
 
-def normalize_entry(entry: dict, source, available_categories: set[str], now: datetime) -> dict | None:
+def normalize_entry(entry: dict, source, available_categories: set[str], now: datetime, *,
+                    require_commercial_ai_rights: bool = False) -> dict | None:
     title = entry.get("title")
     url = canonical_article_url(entry.get("url") or "")
     if (not isinstance(title, str) or not title.strip() or not url
             or not article_url_allowed(url, source)):
         return None
+    normalized_title = " ".join(title.split())
     description = entry.get("description")
+    if (DATE_ONLY_TITLE.fullmatch(normalized_title)
+            or not isinstance(description, str) or not description.strip()):
+        return None
     if PROMOTIONAL_TEXT.search(f"{title} {description or ''}"):
+        return None
+    licensing, licensing_exclusion = article_licensing_metadata(
+        source, item_license_url=entry.get("item_license_url"),
+        item_rights_text=entry.get("item_rights_text"),
+        third_party_text=entry.get("third_party_text") is True,
+    )
+    if require_commercial_ai_rights and licensing_exclusion:
         return None
     published = normalize_published(entry.get("published_raw"))
     if published and (published > now + timedelta(minutes=10) or published < now - timedelta(days=7)):
@@ -155,10 +178,39 @@ def normalize_entry(entry: dict, source, available_categories: set[str], now: da
     lang = "my" if re.search(r"[\u1000-\u109f]", title + " " + (description or "")) else source.language
     return {
         "source": source.name, "category_slug": category, "topic_group": topic,
-        "title": title.strip()[:500], "description": description, "url": url,
-        "author": entry.get("author"), "image_url": canonical_article_url(entry.get("image_url") or ""),
+        "title": normalized_title[:500], "description": description, "url": url,
+        "author": entry.get("author"),
+        "image_url": (canonical_article_url(entry.get("image_url") or "")
+                      if not require_commercial_ai_rights or licensing["image_reuse_allowed"] else None),
         "published_at": published.isoformat() if published else None,
         "publication_date_unknown": published is None, "language": lang,
         "guid": entry.get("guid"), "content_hash": content_hash,
         "title_hash": title_fingerprint(title),
+        "licensing": licensing,
+        "attribution": {
+            "publisher": source.name,
+            "author": entry.get("author"),
+            "original_url": url,
+            "license_url": licensing["license_url"],
+            "adaptation_disclosure": licensing["adaptation_disclosure"],
+        },
+    }
+
+
+def licensing_database_fields(article: dict) -> dict:
+    """Project validated article rights into the durable news_items columns."""
+    licensing = article["licensing"]
+    attribution = article["attribution"]
+    return {
+        "source_id": article.get("source_id") or licensing.get("source_id"),
+        "usage_basis": licensing["usage_basis"],
+        "license_url": licensing["license_url"],
+        "permission_status": licensing["permission_status"],
+        "permission_evidence_reference": licensing["permission_evidence_reference"],
+        "permission_verified_at": licensing["permission_verified_at"],
+        "attribution_author": attribution["author"],
+        "attribution_source_url": attribution["original_url"],
+        "adaptation_disclosure": licensing["adaptation_disclosure"],
+        "image_rights_status": licensing["image_rights_status"],
+        "source_policy_version": licensing["source_policy_version"],
     }

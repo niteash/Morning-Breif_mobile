@@ -15,7 +15,9 @@ import staging_news  # noqa: E402
 
 from app.services.news.approved_batch import batch_digest, build_approved_batch, proposal_projection
 from app.services.news.rss_registry import SOURCES
-from app.services.news.rss_processing import normalize_entry
+from app.services.news.rss_processing import licensing_database_fields, normalize_entry
+
+SCOPE_ARGUMENTS = ["--source-id", "techcrunch", "--category", "technology"]
 
 
 def make_report():
@@ -33,15 +35,18 @@ def make_report():
         "url": normalized["url"], "image_url": None, "author": "Reporter",
         "published_at": normalized["published_at"],
         "content_hash": normalized["content_hash"], "title_hash": normalized["title_hash"],
+        **licensing_database_fields(normalized),
     }
     rows = [{"source_id": source.source_id, "category_slug": "technology",
              "topic_group": normalized["topic_group"], "language": normalized["language"],
-             "publication_date_unknown": False, "row": row}]
-    limits = {"per_source": 20, "global": 100, "max_age_hours": 24}
+             "publication_date_unknown": False, "licensing": normalized["licensing"],
+             "attribution": normalized["attribution"], "row": row}]
+    limits = {"per_source": 20, "global": 12, "max_age_hours": 24,
+              "source_ids": ["techcrunch"], "categories": ["technology"]}
     run_id = str(uuid.uuid4())
     batch, digest = build_approved_batch(run_id=run_id, rows=rows, limits=limits, created_at=now)
     return {
-        "environment": "staging", "dry_run": True, "total_sources": 23,
+        "environment": "staging", "dry_run": True, "total_sources": 1,
         "run_id": run_id, "limits": limits, "totals": {"inserted": 0, "proposed": 1},
         "database_write": {"attempted": False, "rows_attempted": 0, "rows_committed": 0,
                             "write_failures": 0, "rows_with_unknown_commit_status": 0},
@@ -87,7 +92,7 @@ def test_approved_write_uses_only_the_saved_snapshot_without_refetching(tmp_path
         "--confirm-staging-project", "wwtntxknfjagdjdgiaxu",
         "--approved-report", str(report_path),
         "--confirm-approved-run-id", approved["run_id"],
-        "--approve-batch-sha256", approved["batch_sha256"]])
+        "--approve-batch-sha256", approved["batch_sha256"], *SCOPE_ARGUMENTS])
     calls = []
     outcome = {
         "run_id": str(uuid.uuid4()), "approved_run_id": approved["run_id"],
@@ -124,7 +129,8 @@ def test_write_refuses_report_outside_designated_directory_before_subprocess(tmp
     monkeypatch.setattr(staging_news.subprocess, "run", lambda *args, **kwargs: called.append(args))
     monkeypatch.setattr(sys, "argv", ["staging_news.py", "--write",
         "--confirm-staging-project", "wwtntxknfjagdjdgiaxu", "--approved-report", str(outside),
-        "--confirm-approved-run-id", str(uuid.uuid4()), "--approve-batch-sha256", "0" * 64])
+        "--confirm-approved-run-id", str(uuid.uuid4()), "--approve-batch-sha256", "0" * 64,
+        *SCOPE_ARGUMENTS])
     with pytest.raises(SystemExit):
         staging_news.main()
     assert called == []
@@ -140,7 +146,8 @@ def test_partial_import_report_records_commits_and_uncertainty(tmp_path, monkeyp
     monkeypatch.setattr(staging_news, "child_environment", lambda *_args, **_kwargs: {"MANUAL_INGESTION_WRITE": "true"})
     monkeypatch.setattr(sys, "argv", ["staging_news.py", "--write",
         "--confirm-staging-project", "wwtntxknfjagdjdgiaxu", "--approved-report", str(report_path),
-        "--confirm-approved-run-id", approved["run_id"], "--approve-batch-sha256", approved["batch_sha256"]])
+        "--confirm-approved-run-id", approved["run_id"], "--approve-batch-sha256", approved["batch_sha256"],
+        *SCOPE_ARGUMENTS])
     outcome = {
         "run_id": str(uuid.uuid4()), "approved_run_id": approved["run_id"],
         "batch_sha256": approved["batch_sha256"], "environment": "staging", "dry_run": False,
