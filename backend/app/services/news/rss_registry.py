@@ -42,6 +42,8 @@ class FeedSource:
     source_policy_version: str | None = None
     item_rights_verification_required: bool = False
     publisher_summary_only: bool = False
+    third_party_author_names: tuple[str, ...] = ()
+    provenance_type: str = "publisher_content"
 
 
 SOURCES = (
@@ -95,6 +97,32 @@ SOURCES = (
         permission_verified_at="2026-12-02T05:22:45Z",
         source_policy_version="republishing:2025-04-09;ai:2026-09-09",
         publisher_summary_only=True,
+        third_party_author_names=("Connectas",),
+        provenance_type="publisher_journalism",
+    ),
+    FeedSource(
+        "govuk_fcdo", "UK Foreign, Commonwealth & Development Office",
+        "https://www.gov.uk/search/news-and-communications.atom?"
+        "organisations%5B%5D=foreign-commonwealth-development-office",
+        "www.gov.uk", "world", geographic_relevance="United Kingdom",
+        usage_basis="Open Government Licence v3.0",
+        license_url=(
+            "https://www.nationalarchives.gov.uk/doc/"
+            "open-government-licence/version/3/"
+        ),
+        commercial_ai_summary_allowed=True,
+        permission_status="verified_publisher_default",
+        attribution_required=True, image_reuse_allowed=False,
+        permission_evidence_reference=(
+            "https://www.gov.uk/help/terms-conditions | "
+            "https://www.gov.uk/help/reuse-govuk-content | "
+            "https://www.nationalarchives.gov.uk/doc/"
+            "open-government-licence/version/3/"
+        ),
+        permission_verified_at="2026-12-03T04:21:01Z",
+        source_policy_version="govuk-terms:accessed-2026-12-03;ogl-v3.0",
+        publisher_summary_only=True,
+        provenance_type="official_government_communication",
     ),
     FeedSource(
         "dvb_english", "DVB English", "https://english.dvb.no/feed/",
@@ -116,10 +144,89 @@ SOURCES = (
         candidate_url="https://cryptoslate.com/feed/",
         disabled_reason="commercial_ai_permission_unverified",
     ),
+    FeedSource(
+        "voa_burmese_myanmar", "VOA Burmese — Myanmar",
+        "https://burmese.voanews.com/api/zb_u_l-vomx-tpeqrjy",
+        "burmese.voanews.com", "myanmar", language="my",
+        geographic_relevance="Myanmar", enabled=False,
+        disabled_reason="official_feed_stale_and_item_origin_not_machine_verifiable",
+        usage_basis="VOA-exclusive U.S. federal government work (public domain)",
+        license_url="https://www.voanews.com/p/5338.html",
+        commercial_ai_summary_allowed=True,
+        permission_status="verified_publisher_default",
+        attribution_required=True, image_reuse_allowed=False,
+        permission_evidence_reference=(
+            "https://www.voanews.com/p/5338.html | "
+            "https://www.usagm.gov/work-with-us/content-requests/voa/"
+        ),
+        permission_verified_at="2026-12-03T04:21:01Z",
+        source_policy_version="voa-terms:accessed-2026-12-03",
+        item_rights_verification_required=True,
+        publisher_summary_only=True,
+    ),
+    FeedSource(
+        "voa_burmese_world", "VOA Burmese — World",
+        "https://burmese.voanews.com/api/z_yuil-vomx-tpevrjm",
+        "burmese.voanews.com", "world", language="my", enabled=False,
+        disabled_reason="official_feed_stale_and_item_origin_not_machine_verifiable",
+        usage_basis="VOA-exclusive U.S. federal government work (public domain)",
+        license_url="https://www.voanews.com/p/5338.html",
+        commercial_ai_summary_allowed=True,
+        permission_status="verified_publisher_default",
+        attribution_required=True, image_reuse_allowed=False,
+        permission_evidence_reference=(
+            "https://www.voanews.com/p/5338.html | "
+            "https://www.usagm.gov/work-with-us/content-requests/voa/"
+        ),
+        permission_verified_at="2026-12-03T04:21:01Z",
+        source_policy_version="voa-terms:accessed-2026-12-03",
+        item_rights_verification_required=True,
+        publisher_summary_only=True,
+    ),
+    FeedSource(
+        "wikinews_world", "Wikinews",
+        "https://en.wikinews.org/w/index.php?categories=Published&count=15&"
+        "feed=rss&namespace=0&notcategories=No+publish%7CArchived%7C"
+        "AutoArchived%7Cdisputed&ordermethod=categoryadd&stablepages=only&"
+        "title=Special%3ANewsFeed",
+        "en.wikinews.org", "world", enabled=False,
+        disabled_reason="official_feed_unavailable",
+        usage_basis="CC BY 4.0",
+        license_url="https://creativecommons.org/licenses/by/4.0/",
+        commercial_ai_summary_allowed=True,
+        permission_status="verified_publisher_default",
+        attribution_required=True, image_reuse_allowed=False,
+        permission_evidence_reference=(
+            "https://en.wikinews.org/wiki/Wikinews:Copyright | "
+            "https://en.wikinews.org/wiki/Wikinews:Syndication"
+        ),
+        permission_verified_at="2026-12-03T04:21:01Z",
+        source_policy_version="wikinews-copyright:accessed-2026-12-03",
+        publisher_summary_only=True,
+    ),
+    FeedSource(
+        "sec_press_releases", "U.S. Securities and Exchange Commission",
+        "https://www.sec.gov/rss/news/press.xml", "www.sec.gov", "business",
+        secondary_categories=("crypto",), geographic_relevance="United States",
+        enabled=False,
+        disabled_reason="publisher_feed_access_unavailable_and_no_fresh_items",
+        usage_basis="U.S. federal government work / SEC public information",
+        license_url="https://www.sec.gov/about/privacy-information",
+        commercial_ai_summary_allowed=True,
+        permission_status="verified_publisher_default",
+        attribution_required=True, image_reuse_allowed=False,
+        permission_evidence_reference=(
+            "https://www.sec.gov/about/privacy-information | "
+            "https://www.sec.gov/about/webmaster-frequently-asked-questions"
+        ),
+        permission_verified_at="2026-12-03T04:21:01Z",
+        source_policy_version="sec-reuse:accessed-2026-12-03",
+        publisher_summary_only=True,
+    ),
 )
 
-if len(SOURCES) != 35 or len({source.source_id for source in SOURCES}) != 35:
-    raise RuntimeError("RSS registry must contain 35 unique source IDs")
+if len(SOURCES) != 40 or len({source.source_id for source in SOURCES}) != 40:
+    raise RuntimeError("RSS registry must contain 40 unique source IDs")
 
 
 def source_licensing_metadata(source: FeedSource) -> dict:
@@ -137,6 +244,8 @@ def source_licensing_metadata(source: FeedSource) -> dict:
         "source_policy_version": source.source_policy_version,
         "item_rights_verification_required": source.item_rights_verification_required,
         "publisher_summary_only": source.publisher_summary_only,
+        "third_party_author_names": list(source.third_party_author_names),
+        "provenance_type": source.provenance_type,
     }
 
 

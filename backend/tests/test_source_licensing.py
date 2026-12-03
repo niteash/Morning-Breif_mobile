@@ -22,11 +22,12 @@ from app.services.news.rss_registry import (
 )
 from app.services.briefing.grounding import validate_grounded_result
 from app.services.briefing import pipeline
-from app.services.news.safe_rss import extract_feed_excerpt
+from app.services.news.safe_rss import extract_feed_excerpt, parse_feed
 from app.services.news.manual_ingestion import cap_candidates_per_publisher
 
 NOW = datetime.now(timezone.utc).replace(microsecond=0)
 GLOBAL_VOICES = next(source for source in SOURCES if source.source_id == "global_voices")
+GOVUK_FCDO = next(source for source in SOURCES if source.source_id == "govuk_fcdo")
 LICENSE = "https://creativecommons.org/licenses/by/3.0/"
 
 
@@ -71,6 +72,36 @@ def test_verified_publisher_license_is_inherited_without_item_link():
     assert reason is None
     assert metadata["item_rights_verified"] is True
     assert metadata["permission_status"] == "verified_publisher_default"
+
+
+def test_govuk_ogl_text_is_eligible_but_images_remain_excluded():
+    metadata, reason = article_licensing_metadata(GOVUK_FCDO, item_license_url=None)
+    assert reason is None
+    assert metadata["usage_basis"] == "Open Government Licence v3.0"
+    assert metadata["image_rights_status"] == "excluded_third_party_or_unverified"
+    assert metadata["publisher_summary_only"] is True
+
+
+def test_fcdo_feed_rows_are_attributed_as_government_communications():
+    article = normalize_entry({
+        "title": "UK statement at an international meeting",
+        "description": "An official statement issued by the UK government department.",
+        "url": "https://www.gov.uk/government/speeches/example-statement",
+        "published_raw": NOW.isoformat(),
+        "author": None,
+    }, GOVUK_FCDO, {"world"}, NOW, require_commercial_ai_rights=True)
+    assert article is not None
+    assert article["source"] == (
+        "UK Foreign, Commonwealth & Development Office"
+    )
+    assert article["attribution"]["publisher"] == article["source"]
+    assert article["attribution"]["original_url"].startswith(
+        "https://www.gov.uk/government/"
+    )
+    assert article["licensing"]["provenance_type"] == (
+        "official_government_communication"
+    )
+    assert GLOBAL_VOICES.provenance_type == "publisher_journalism"
 
 
 @pytest.mark.parametrize(("kwargs", "expected"), [
@@ -118,6 +149,25 @@ def test_publisher_summary_mode_does_not_inherit_embedded_third_party_content():
     assert extract_feed_excerpt(entry, include_content=False) == "Publisher-written summary."
 
 
+def test_known_external_publisher_byline_is_marked_as_third_party_text():
+    feed = b'''<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0"><channel><title>Global Voices</title>
+      <item><title>Partner report</title><link>https://globalvoices.org/example</link>
+        <description>Substantive partner-supplied reporting.</description>
+        <author>Connectas</author><pubDate>Wed, 02 Dec 2026 16:30:05 +0000</pubDate>
+      </item>
+    </channel></rss>'''
+    [entry] = parse_feed(feed, GLOBAL_VOICES)
+    assert entry["third_party_text"] is True
+    _metadata, reason = article_licensing_metadata(
+        GLOBAL_VOICES,
+        item_license_url=entry["item_license_url"],
+        item_rights_text=entry["item_rights_text"],
+        third_party_text=entry["third_party_text"],
+    )
+    assert reason == "third_party_text_rights_unverified"
+
+
 def test_approved_write_rejects_incorrect_attribution():
     item = _global_voices_item()
     item["attribution"]["publisher"] = "Incorrect Publisher"
@@ -163,6 +213,28 @@ def test_disabled_candidates_record_unresolved_permission_reason():
         assert source.disabled_reason == "commercial_ai_permission_unverified"
         assert source.commercial_ai_summary_allowed is False
         assert source.permission_status == "unverified"
+
+
+def test_rights_verified_but_operationally_unusable_candidates_stay_disabled():
+    expected_reasons = {
+        "voa_burmese_myanmar": (
+            "official_feed_stale_and_item_origin_not_machine_verifiable"
+        ),
+        "voa_burmese_world": (
+            "official_feed_stale_and_item_origin_not_machine_verifiable"
+        ),
+        "wikinews_world": "official_feed_unavailable",
+        "sec_press_releases": (
+            "publisher_feed_access_unavailable_and_no_fresh_items"
+        ),
+    }
+    for source_id, reason in expected_reasons.items():
+        source = next(item for item in SOURCES if item.source_id == source_id)
+        assert source.enabled is False
+        assert source.disabled_reason == reason
+        assert source.permission_status == "verified_publisher_default"
+        assert source.commercial_ai_summary_allowed is True
+        assert commercial_ai_source_exclusion(source) == reason
 
 
 def test_persisted_story_fails_closed_without_durable_licensing_storage():

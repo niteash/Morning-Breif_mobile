@@ -386,6 +386,7 @@ def parse_feed(body: bytes, source: FeedSource) -> list[dict]:
     entries = []
     for entry in parsed.entries[:source.max_entries]:
         link = str(entry.get("link") or "").strip()
+        author = clean_feed_text(entry.get("author"), 160)
         published = entry.get("published") or entry.get("updated")
         if not published:
             published = entry.get("published_parsed") or entry.get("updated_parsed")
@@ -398,10 +399,15 @@ def parse_feed(body: bytes, source: FeedSource) -> list[dict]:
             "guid": str(entry.get("id") or entry.get("guid") or "")[:1000] or None,
             "guid_is_link": bool(entry.get("guidislink")),
             "published_raw": published,
-            "author": clean_feed_text(entry.get("author"), 160),
+            "author": author,
             "image_url": extract_feed_image(entry),
             "item_license_url": extract_item_license_url(entry),
             "item_rights_text": extract_item_rights_text(entry),
+            "third_party_text": bool(
+                author and author.casefold() in {
+                    name.casefold() for name in source.third_party_author_names
+                }
+            ),
         })
     return entries
 

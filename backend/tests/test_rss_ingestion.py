@@ -259,7 +259,7 @@ def test_legal_topics_map_to_existing_world_category_and_undated_is_explicit():
 
 
 def test_source_registry_contains_legacy_feeds_and_new_licensing_candidates():
-    assert len(SOURCES) == len({s.source_id for s in SOURCES}) == 35
+    assert len(SOURCES) == len({s.source_id for s in SOURCES}) == 40
     assert all(s.url.startswith(("http://", "https://")) and s.publisher_domain for s in SOURCES)
     assert all(s.fetch_interval_minutes >= 5 and s.max_entries <= 100 for s in SOURCES)
     from app.services.news.sources import NEWS_SOURCES
