@@ -196,5 +196,13 @@
       "note": "Columns, constraints, private bucket configuration and four policy definitions exist on staging, but no hosted migration version records their applied SQL."
     }
   ],
-  "proposed_migrations": []
+  "proposed_migrations": [
+    {
+      "name": "content_retention_and_publisher_rights",
+      "required_hosted_predecessor": "20261202175641",
+      "local_path": "backend/migrations/20261203132725_content_retention_and_publisher_rights.sql",
+      "local_sha256": "75534dbfe9f254a544372ebf9a4b913615f945b5f21b0a561521b49d6feb6fd7",
+      "status": "local_only_unapplied"
+    }
+  ]
 }

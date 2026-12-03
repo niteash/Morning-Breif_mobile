@@ -6,7 +6,7 @@ import os
 import re
 from uuid import uuid4
 
-from app.lib.supabase import create_supabase_client
+from app.lib.supabase import create_supabase_client, admin_supabase
 from .approved_batch import build_approved_batch, validate_approved_batch
 from .rss_processing import (
     canonical_article_url,
@@ -28,6 +28,7 @@ from .rss_registry import (
     source_licensing_metadata,
 )
 from .safe_rss import FeedFailure, fetch_feed, parse_feed
+from .publisher_rights import active_records_for_sources, bind_import_retention
 
 logger = logging.getLogger(__name__)
 MAX_CONCURRENT_SOURCES = 4
@@ -577,6 +578,24 @@ async def import_approved_batch(*, batch: dict, expected_digest: str, expected_r
         raise IngestionDiagnosticError("approval_policy_validation", "snapshot_validation_failed",
                                        "approved_rows_failed_policy_validation") from None
 
+    # The immutable report proves what was reviewed, but never acts as the
+    # authority for current rights. Re-resolve service-only publisher records
+    # immediately before any insert and derive expiry timestamps server-side.
+    progress["stage"] = "publisher_permission_revalidation"
+    source_ids = {item["source_id"] for item in approved_rows}
+    try:
+        permission_records = active_records_for_sources(source_ids, admin_supabase)
+    except Exception as error:
+        raise IngestionDiagnosticError(
+            "publisher_permission_revalidation", "permission_registry_unavailable",
+            "service_only_permission_registry_query_failed", error=error,
+        ) from None
+    if set(permission_records) != source_ids:
+        raise IngestionDiagnosticError(
+            "publisher_permission_revalidation", "permission_missing_or_inactive",
+            "approved_sources_do_not_have_active_service_permission_records",
+        )
+
     existing_urls = {canonical_article_url(row.get("url") or "") for row in existing}
     existing_urls.discard(None)
     existing_hashes = {row.get("content_hash") for row in existing if row.get("content_hash")}
@@ -612,7 +631,14 @@ async def import_approved_batch(*, batch: dict, expected_digest: str, expected_r
             source_result["skipped"] += 1
             category_result["skipped"] += 1
         else:
-            insert_rows.append((source_result, category_result, row))
+            try:
+                retained_row = bind_import_retention(row, permission_records[item["source_id"]])
+            except Exception as error:
+                raise IngestionDiagnosticError(
+                    "publisher_permission_revalidation", "permission_retention_invalid",
+                    "publisher_retention_policy_could_not_be_applied", error=error,
+                ) from None
+            insert_rows.append((source_result, category_result, retained_row))
 
     progress["stage"] = "database_write"
     # All operations in this flow use the publishable key with the authenticated

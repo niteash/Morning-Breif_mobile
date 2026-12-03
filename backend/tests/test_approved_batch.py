@@ -319,6 +319,10 @@ def configure_import(monkeypatch, db, existing=None):
                         lambda _client: (CATEGORIES, list(existing if existing is not None else db.saved.values())))
     monkeypatch.setattr(manual_ingestion, "create_supabase_client",
                         lambda token: db if token == "fixture-authenticated-operator-jwt" else None)
+    monkeypatch.setattr(manual_ingestion, "active_records_for_sources", lambda source_ids, _db: {
+        source_id: {"id": f"permission-{source_id}"} for source_id in source_ids
+    })
+    monkeypatch.setattr(manual_ingestion, "bind_import_retention", lambda row, _record: row)
 
 
 def run_import(report, *, project=approved_batch.STAGING_PROJECT_REF, run_id=None):

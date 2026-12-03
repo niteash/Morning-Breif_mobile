@@ -11,6 +11,8 @@ from .rss_registry import (
     stored_story_attribution,
     stored_story_commercial_ai_exclusion,
 )
+from .publisher_rights import active_records_for_sources, permission_is_active
+from app.lib.supabase import admin_supabase
 
 
 # ============================================================
@@ -413,6 +415,9 @@ async def select_recent_stories(
                     adaptation_disclosure,
                     image_rights_status,
                     source_policy_version
+                    ,permission_record_id
+                    ,excerpt_expires_at
+                    ,metadata_expires_at
                     """
                 )
                 .eq(
@@ -445,6 +450,28 @@ async def select_recent_stories(
                 response.data
                 or []
             )
+
+            if os.getenv("APP_ENV") in {"staging", "production"}:
+                try:
+                    record_ids = {
+                        str(story.get("permission_record_id") or "") for story in raw_stories
+                    }
+                    source_ids = {str(story.get("source_id") or "") for story in raw_stories}
+                    if "" in record_ids or "" in source_ids:
+                        raw_stories = []
+                    else:
+                        active = active_records_for_sources(source_ids, admin_supabase, now)
+                        raw_stories = [
+                            story for story in raw_stories
+                            if story.get("source_id") in active
+                            and str(story.get("permission_record_id")) == str(active[story["source_id"]]["id"])
+                            and permission_is_active(active[story["source_id"]], now)
+                            and (not story.get("excerpt_expires_at")
+                                 or datetime.fromisoformat(str(story["excerpt_expires_at"]).replace("Z", "+00:00")) > now)
+                        ]
+                except Exception:
+                    # Rights registry uncertainty must never reach a commercial provider.
+                    raw_stories = []
 
         except Exception as error:
 

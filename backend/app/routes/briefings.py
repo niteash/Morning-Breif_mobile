@@ -24,6 +24,7 @@ from app.services.storage import (
 from app.services.briefing.dates import get_briefing_date
 from app.services.briefing.pipeline import PipelineStageError
 from app.services.entitlements import TrialAccessDenied, EntitlementUnavailable
+from app.services.news.publisher_rights import briefing_permissions_active
 
 
 router = APIRouter(
@@ -32,6 +33,42 @@ router = APIRouter(
 )
 logger = logging.getLogger(__name__)
 ON_DEMAND_NEWS_REFRESH_ENABLED = os.getenv("ON_DEMAND_NEWS_REFRESH_ENABLED", "false").lower() == "true"
+
+
+def _expired(value, now: datetime | None = None) -> bool:
+    if not value:
+        return False
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError, OverflowError):
+        return True
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        return True
+    return parsed <= (now or datetime.now(timezone.utc))
+
+
+def apply_briefing_availability(briefing: dict, *, include_content: bool = True) -> dict:
+    """Enforce expiry/revocation before signing audio, even if cleanup is delayed."""
+    result = dict(briefing)
+    content_expired = _expired(result.get("content_expires_at"))
+    audio_expired = _expired(result.get("audio_expires_at"))
+    rights_active = briefing_permissions_active(result.get("source_metadata"))
+    if include_content and (content_expired or not rights_active):
+        result["script"] = None
+        result["source_metadata"] = None
+        result["chapters"] = None
+    if audio_expired or not rights_active:
+        result["audio_url"] = None
+    result["content_available"] = not content_expired and rights_active
+    result["audio_available"] = bool(result.get("audio_url")) and not audio_expired and rights_active
+    result["availability"] = (
+        "rights_unavailable" if not rights_active else
+        "expired" if content_expired and audio_expired else
+        "content_expired" if content_expired else
+        "audio_expired" if audio_expired else
+        "available"
+    )
+    return result
 
 
 def generation_requests_enabled() -> bool:
@@ -296,6 +333,11 @@ async def get_saved_today_briefing(
                 generated_at,
                 created_at,
                 updated_at
+                ,content_expires_at
+                ,audio_expires_at
+                ,content_purged_at
+                ,audio_purged_at
+                ,audio_cleanup_state
                 """ + (",source_metadata" if os.getenv("BRIEFING_SOURCES_ENABLED", "true") == "true" else "")
                 + ",chapters,target_minutes"
             )
@@ -332,7 +374,7 @@ async def get_saved_today_briefing(
                 "briefing": None
             }
 
-        briefing = response.data[0]
+        briefing = apply_briefing_availability(response.data[0])
 
         # -------------------------------------------------
         # CREATE FRESH SIGNED AUDIO URL
@@ -481,6 +523,7 @@ async def generate_briefing(
         saved_briefing, _newly_generated = await asyncio.to_thread(
             generate_and_save, user_id, today, categories, request.regeneration_id,
         )
+        saved_briefing = apply_briefing_availability(saved_briefing)
         # -------------------------------------------------
         # SIGNED AUDIO URL
         # -------------------------------------------------
@@ -582,7 +625,10 @@ async def generate_briefing(
 
 # History uses the caller's JWT/RLS, never a service-role row lookup.
 
-HISTORY_FIELDS = 'id,user_id,briefing_date,title,duration_seconds,status,generated_at,created_at,updated_at'
+HISTORY_FIELDS = (
+    'id,user_id,briefing_date,title,duration_seconds,status,generated_at,created_at,updated_at,'
+    'content_expires_at,audio_expires_at,content_purged_at,audio_purged_at,audio_cleanup_state'
+)
 
 
 @router.get('/history')
@@ -596,7 +642,8 @@ def get_briefing_history(
                 .select(HISTORY_FIELDS).eq('user_id', current_user['user_id'])
                 .order('briefing_date', desc=True).order('id', desc=True)
                 .range(offset, offset + limit).execute().data or [])
-        return {'briefings': rows[:limit], 'next_offset': offset + limit if len(rows) > limit and offset + limit <= 10000 else None}
+        visible = [apply_briefing_availability(row, include_content=False) for row in rows[:limit]]
+        return {'briefings': visible, 'next_offset': offset + limit if len(rows) > limit and offset + limit <= 10000 else None}
     except Exception:
         raise HTTPException(503, 'Briefing history is temporarily unavailable')
 
@@ -610,7 +657,7 @@ def get_historical_briefing(briefing_id: UUID, current_user: dict = Depends(get_
                 .limit(1).execute().data or [])
         if not rows:
             raise HTTPException(404, 'Briefing not found')
-        briefing = dict(rows[0])
+        briefing = apply_briefing_availability(rows[0])
         # Defense in depth before invoking the privileged storage signer.
         if briefing.get('user_id') != current_user['user_id']:
             raise HTTPException(404, 'Briefing not found')

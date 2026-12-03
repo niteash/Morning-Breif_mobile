@@ -117,6 +117,9 @@ def mock_rehearsal(user_id, day, categories):
     with patch('app.services.ai.gemini.generate_grounded_briefing', side_effect=grounded), \
          patch.object(jobs, 'generation_disabled', return_value=False), patch.object(jobs, 'admin_supabase', db), patch.object(jobs, 'require_generation_access'), \
          patch.object(pipeline, 'generate_briefing_script', return_value='မင်္ဂလာပါ။ ဤအသံသည် စမ်းသပ်မှုအတွက်သာ ဖြစ်ပါသည်။'), \
+         patch.object(pipeline, 'assert_story_permissions_active', return_value={
+             'fixture': {'generated_artifact_retention_days': 90},
+         }), \
          patch.object(pipeline, 'generate_speech', side_effect=speech) as tts, \
          patch.object(pipeline, 'upload_briefing_audio', side_effect=upload) as storage:
         result, created = jobs.generate_and_save(user_id, day, categories)

@@ -1,7 +1,7 @@
 """Durable generation coordination. Missing migrations fail closed before paid work."""
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import math
 
 from app.lib.supabase import admin_supabase
@@ -122,6 +122,7 @@ def generate_and_save(user_id: str, date: str, categories: list[dict],
     if outcome != "claimed" or not claim.get("token"):
         raise GenerationUnavailable("Invalid claim response")
     owned = {**params, "p_token": claim["token"]}
+    artifact = None
     try:
         artifact = (generate_combined_audio(user_id, date, categories, regeneration_id)
                     if target_minutes == 7 and progress is None else
@@ -135,20 +136,38 @@ def generate_and_save(user_id: str, date: str, categories: list[dict],
         if not isinstance(saved, dict) or not saved.get("id"):
             raise LostGenerationLease()
         chapters = build_chapters(artifact.get('source_metadata'), artifact['duration_seconds'])
-        if chapters or target_minutes != 7:
-            updated = (admin_supabase.table('briefings').update({
+        retention_deadline = datetime.now(timezone.utc) + timedelta(
+            days=min(90, max(1, int(artifact.get('retention_days', 90))))
+        )
+        updated = (admin_supabase.table('briefings').update({
                 'chapters': chapters, 'target_minutes': target_minutes,
+                'content_expires_at': retention_deadline.isoformat(),
+                'audio_expires_at': retention_deadline.isoformat(),
+                'audio_cleanup_state': 'available',
             }).eq('id', saved['id']).eq('user_id', user_id).execute().data or [])
-            if isinstance(updated, list) and updated:
-                saved = updated[0]
+        if isinstance(updated, list) and updated:
+            saved = updated[0]
         if (previous_audio and previous_audio != artifact['audio_url']
                 and previous_audio.startswith(f'{user_id}/')):
             try:
                 admin_supabase.storage.from_('briefings').remove([previous_audio])
             except Exception as error:
+                try:
+                    admin_supabase.rpc('enqueue_orphan_audio_cleanup', {
+                        'p_user_id': user_id, 'p_storage_path': previous_audio,
+                    }).execute()
+                except Exception:
+                    logger.warning('Superseded audio cleanup could not be queued')
                 logger.warning('Superseded audio cleanup deferred: error_type=%s', type(error).__name__)
         return saved, True
     except Exception:
+        if isinstance(artifact, dict) and artifact.get('audio_url'):
+            try:
+                admin_supabase.rpc('enqueue_orphan_audio_cleanup', {
+                    'p_user_id': user_id, 'p_storage_path': artifact['audio_url'],
+                }).execute()
+            except Exception:
+                logger.warning('Rejected audio cleanup could not be queued')
         try:
             admin_supabase.rpc("fail_briefing_v2", owned).execute()
         except Exception:

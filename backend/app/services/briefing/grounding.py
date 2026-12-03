@@ -51,7 +51,7 @@ def validate_grounded_result(result, categories):
                 **{key: story.get(key) for key in (
                     'id', 'title', 'source', 'url', 'description', 'published_at',
                     'author', 'source_id', 'licensing', 'attribution',
-                    'adaptation_disclosure',
+                    'adaptation_disclosure', 'permission_record_id',
                 )},
                 'image_url': _safe_image_url(story.get('image_url')),
             })
@@ -70,6 +70,7 @@ def validate_grounded_result(result, categories):
                             'id', 'title', 'source', 'url', 'description',
                             'published_at', 'author', 'source_id', 'licensing',
                             'attribution', 'adaptation_disclosure',
+                            'permission_record_id',
                         )},
                         'image_url': _safe_image_url(related.get('image_url')),
                     })

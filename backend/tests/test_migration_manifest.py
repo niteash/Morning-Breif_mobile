@@ -7,6 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / 'migrations' / 'STAGING_MIGRATION_MANIFEST.json'
 STAGE18 = ROOT / 'migrations' / '20261128113136_account_deletion_storage_hardening.sql'
 STAGE19 = ROOT / 'migrations' / '20261202060006_news_item_licensing_metadata.sql'
+STAGE19G4 = ROOT / 'migrations' / '20261203132725_content_retention_and_publisher_rights.sql'
 
 
 def sha256(path: Path) -> str:
@@ -39,7 +40,16 @@ def test_applied_release_artifacts_and_unrecorded_profile_exception_are_explicit
     proposed = manifest['proposed_migrations']
     missing = manifest['unrecorded_schema_artifacts']
 
-    assert proposed == []
+    assert proposed == [{
+        'name': 'content_retention_and_publisher_rights',
+        'required_hosted_predecessor': '20261202175641',
+        'local_path': (
+            'backend/migrations/'
+            '20261203132725_content_retention_and_publisher_rights.sql'
+        ),
+        'local_sha256': sha256(STAGE19G4),
+        'status': 'local_only_unapplied',
+    }]
     entries_by_name = {
         entry['hosted_name']: entry for entry in manifest['entries']
     }

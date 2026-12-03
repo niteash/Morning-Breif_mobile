@@ -16,6 +16,10 @@ from app.services.tts.duration import audio_duration_seconds
 from app.services.briefing.validation import validate_script
 from app.services.briefing.quality import evaluate_narration
 from app.services.news.rss_registry import stored_story_commercial_ai_exclusion
+from app.services.news.publisher_rights import (
+    PublisherPermissionUnavailable,
+    assert_story_permissions_active,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -48,6 +52,7 @@ def generate_combined_audio(user_id: str, date: str, categories: list[dict],
     if not any((story.get("title") or "").strip()
                for group in categories for story in group.get("stories", [])):
         raise ValueError("No usable news stories are available")
+    retention_days = 90
     if os.getenv("APP_ENV") in {"staging", "production"}:
         for group in categories:
             for story in group.get("stories", []):
@@ -57,6 +62,17 @@ def generate_combined_audio(user_id: str, date: str, categories: list[dict],
                         "source_licensing",
                         ValueError("Selected source licensing is missing, stale, or restricted"),
                     )
+        try:
+            permission_records = assert_story_permissions_active(categories)
+            retention_days = min(
+                90,
+                *(int(record["generated_artifact_retention_days"])
+                  for record in permission_records.values()),
+            )
+            if retention_days < 1:
+                raise PublisherPermissionUnavailable("publisher_retention_invalid")
+        except PublisherPermissionUnavailable as error:
+            raise PipelineStageError("source_permission", error) from None
     metadata = None
     if os.getenv('BRIEFING_SOURCES_ENABLED', 'true') == 'true':
         from app.services.ai.gemini import generate_grounded_briefing
@@ -114,4 +130,5 @@ def generate_combined_audio(user_id: str, date: str, categories: list[dict],
             ),
         )
     return {"script": script.strip(), "audio_url": storage_path,
-            "duration_seconds": duration, "source_metadata": metadata}
+            "duration_seconds": duration, "source_metadata": metadata,
+            "retention_days": retention_days}
