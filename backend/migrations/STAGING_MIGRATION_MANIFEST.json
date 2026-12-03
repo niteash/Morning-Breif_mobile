@@ -4,8 +4,8 @@
   "project_name": "morning-brief-staging",
   "project_ref": "wwtntxknfjagdjdgiaxu",
   "postgres_version": "17.11.0.018",
-  "inspected_on": "2026-11-28",
-  "last_applied_version": "20261125151816",
+  "inspected_on": "2026-12-02",
+  "last_applied_version": "20261202175641",
   "hash_method": "SHA-256 of the single statement stored in supabase_migrations.schema_migrations.statements[1], compared byte-for-byte with the local file",
   "authoritative_future_directory": "backend/migrations",
   "deployment_method": "reviewed Supabase connector apply_migration operation with explicit approval",
@@ -169,6 +169,22 @@
       "local_path": "backend/schema_proposals/cancel_stale_briefing_request.sql",
       "local_sha256": "8bc51381cf79e72807ba6b2356e8877b7da733ad5667ea4088d84b201f4ff530",
       "verification": "exact_match"
+    },
+    {
+      "hosted_version": "20261129103949",
+      "hosted_name": "account_deletion_storage_hardening",
+      "hosted_sha256": "062c84f454fb21bdfc0c05c5838246b4f8c75f918d0700b5a2681167a91c6413",
+      "local_path": "backend/migrations/20261128113136_account_deletion_storage_hardening.sql",
+      "local_sha256": "062c84f454fb21bdfc0c05c5838246b4f8c75f918d0700b5a2681167a91c6413",
+      "verification": "exact_match"
+    },
+    {
+      "hosted_version": "20261202175641",
+      "hosted_name": "news_item_licensing_metadata",
+      "hosted_sha256": "11a4e46d07b8442cc37774f54935dfefb7349cdc0b5a6041cb52ab316075c7d2",
+      "local_path": "backend/migrations/20261202060006_news_item_licensing_metadata.sql",
+      "local_sha256": "11a4e46d07b8442cc37774f54935dfefb7349cdc0b5a6041cb52ab316075c7d2",
+      "verification": "exact_match"
     }
   ],
   "unrecorded_schema_artifacts": [
@@ -180,14 +196,5 @@
       "note": "Columns, constraints, private bucket configuration and four policy definitions exist on staging, but no hosted migration version records their applied SQL."
     }
   ],
-  "proposed_migrations": [
-    {
-      "local_version": "20261128113136",
-      "name": "account_deletion_storage_hardening",
-      "local_path": "backend/migrations/20261128113136_account_deletion_storage_hardening.sql",
-      "local_sha256": "062c84f454fb21bdfc0c05c5838246b4f8c75f918d0700b5a2681167a91c6413",
-      "verification": "reviewed_not_applied",
-      "required_hosted_predecessor": "20261125151816"
-    }
-  ]
+  "proposed_migrations": []
 }
