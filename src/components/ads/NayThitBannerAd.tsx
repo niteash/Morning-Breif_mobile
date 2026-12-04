@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Platform, View } from "react-native";
 
 import {
@@ -8,6 +8,8 @@ import {
 } from "react-native-google-mobile-ads";
 
 import { useAdsReady } from "../../features/ads/AdsProvider";
+import { useReadResource } from "../../hooks/useReadResource";
+import { getEntitlement } from "../../services/entitlementApi";
 
 const LIVE_ADS_ENABLED = process.env.EXPO_PUBLIC_ADMOB_LIVE_ENABLED === "true";
 
@@ -16,6 +18,7 @@ const ANDROID_BANNER_ID = process.env.EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID;
 export default function NayThitBannerAd() {
   const ready = useAdsReady();
   const [failed, setFailed] = useState(false);
+  const entitlement = useReadResource(useCallback(() => getEntitlement(), []));
 
   const testMode = __DEV__;
 
@@ -26,6 +29,8 @@ export default function NayThitBannerAd() {
     Platform.OS !== "android" ||
     !ready ||
     failed ||
+    !entitlement.data ||
+    entitlement.data?.entitlement_kind === "purchase" ||
     (!testMode && !canShowLiveAds)
   ) {
     return null;

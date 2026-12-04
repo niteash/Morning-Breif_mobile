@@ -5,7 +5,7 @@ import { Panel, Type } from '../ui/primitives';
 
 export function SponsoredBannerNative() {
   const [available, setAvailable] = useState(true);
-  const unitId = __DEV__ ? TestIds.BANNER : process.env.EXPO_PUBLIC_ADMOB_BANNER_UNIT_ID;
+  const unitId = __DEV__ ? TestIds.BANNER : process.env.EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID;
   if (!available || !unitId) return null;
 
   return <Panel style={{ padding: 14, gap: 8, alignItems: 'center' }}>

@@ -10,7 +10,11 @@ const NativeBanner = lazy(async () => ({
 export function SponsoredBanner() {
   const ready = useAdsReady();
   const entitlement = useReadResource(useCallback(() => getEntitlement(), []));
-  if (!ready || process.env.EXPO_PUBLIC_ADS_ENABLED !== 'true' || entitlement.data?.entitlement_kind === 'purchase') return null;
+  const configured = __DEV__ || (
+    process.env.EXPO_PUBLIC_ADMOB_LIVE_ENABLED === 'true'
+    && Boolean(process.env.EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID)
+  );
+  if (!ready || !configured || !entitlement.data || entitlement.data.entitlement_kind === 'purchase') return null;
   // Keep the native module out of existing development clients when ads are
   // disabled. Enabling ads requires a fresh native development/production build.
   return <Suspense fallback={null}><NativeBanner /></Suspense>;

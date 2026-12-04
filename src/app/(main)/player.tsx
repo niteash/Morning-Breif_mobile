@@ -82,6 +82,7 @@ export default function PlayerScreen() {
       </View>
       <Notice message={offline.error} />
       {playback.record.offline ? <Type variant="muted">သိမ်းထားသော အသံကို နားဆင်နေသည်။</Type> : null}
+      {playback.record.availability && playback.record.availability !== "available" ? <Notice message="ဤအနှစ်ချုပ်၏ သိမ်းဆည်းကာလ ကုန်ဆုံးသွားသဖြင့် အချို့အကြောင်းအရာ မရရှိတော့ပါ။ မူရင်းသတင်းလင့်ခ်များကိုသာ အသုံးပြုပါ။" /> : null}
       {transcript ? <Panel><Type variant="label">AI ဖြင့် ရေးသားထားသော အနှစ်ချုပ်</Type><ScrollView nestedScrollEnabled persistentScrollbar showsVerticalScrollIndicator style={styles.transcript} contentContainerStyle={{ paddingRight: 8 }}>{playback.record.script ? <Type translate={false} selectable>{playback.record.script}</Type> : <Type>စာသား မရရှိပါ။</Type>}</ScrollView></Panel> : null}
       {showReport ? <Panel>
         <Type variant="label">အသံထွက် ပြင်ဆင်ရန် တင်ပြပါ</Type>

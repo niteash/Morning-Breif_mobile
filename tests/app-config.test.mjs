@@ -31,6 +31,22 @@ const productionEnvironment = {
 
 const defaultAndroidAdMobAppId = 'ca-app-pub-1864447674722680~6191695091';
 
+test('all banner surfaces use the current live-ad gate and suppress premium ads', () => {
+  const banner = readFileSync(new URL('../src/components/ads/NayThitBannerAd.tsx', import.meta.url), 'utf8');
+  const sponsored = readFileSync(new URL('../src/components/ads/SponsoredBanner.tsx', import.meta.url), 'utf8');
+  const native = readFileSync(new URL('../src/components/ads/SponsoredBannerNative.tsx', import.meta.url), 'utf8');
+  for (const source of [banner, sponsored, native]) {
+    assert.doesNotMatch(source, /EXPO_PUBLIC_ADS_ENABLED|EXPO_PUBLIC_ADMOB_BANNER_UNIT_ID/);
+  }
+  assert.match(sponsored, /EXPO_PUBLIC_ADMOB_LIVE_ENABLED/);
+  assert.match(sponsored, /EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID/);
+  assert.match(native, /TestIds\.BANNER/);
+  assert.match(banner, /!entitlement\.data/);
+  assert.match(banner, /entitlement\.data\?\.entitlement_kind === "purchase"/);
+  assert.match(sponsored, /!entitlement\.data/);
+  assert.match(sponsored, /entitlement\.data\.entitlement_kind === 'purchase'/);
+});
+
 function adMobPlugins(config) {
   return config.plugins.filter(plugin => (
     Array.isArray(plugin) ? plugin[0] : plugin

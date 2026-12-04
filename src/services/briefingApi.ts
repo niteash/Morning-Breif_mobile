@@ -72,6 +72,14 @@ export type SavedBriefing = {
   updated_at: string;
   target_minutes?: number | null;
   chapters?: BriefingChapter[] | null;
+  content_expires_at?: string | null;
+  audio_expires_at?: string | null;
+  content_purged_at?: string | null;
+  audio_purged_at?: string | null;
+  audio_cleanup_state?: 'available' | 'pending' | 'processing' | 'retry' | 'removed' | 'unavailable';
+  content_available?: boolean;
+  audio_available?: boolean;
+  availability?: 'available' | 'content_expired' | 'audio_expired' | 'expired' | 'rights_unavailable';
 };
 
 export type BriefingChapter = {
