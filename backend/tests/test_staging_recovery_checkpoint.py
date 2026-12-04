@@ -144,3 +144,9 @@ def test_restore_requires_separate_local_restore_authorization(monkeypatch, tmp_
     })()
     with pytest.raises(checkpoint.CheckpointError, match="Disposable local restore"):
         checkpoint.restore_checkpoint(args)
+
+
+def test_gate4_recovery_heads_preserve_verified_checkpoint_and_current_schema():
+    assert checkpoint.CURRENT_MIGRATION_HEAD == "20261204102936"
+    assert "20261202175641" in checkpoint.REVIEWED_CHECKPOINT_HEADS
+    assert checkpoint.CURRENT_MIGRATION_HEAD in checkpoint.REVIEWED_CHECKPOINT_HEADS

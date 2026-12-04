@@ -30,6 +30,13 @@ import requests
 PROJECT_REF = "wwtntxknfjagdjdgiaxu"
 PROJECT_NAME = "morning-brief-staging"
 EXPECTED_DB_HOST = f"db.{PROJECT_REF}.supabase.co"
+CURRENT_MIGRATION_HEAD = "20261204102936"
+REVIEWED_CHECKPOINT_HEADS = frozenset({
+    "20261125151816",
+    "20261129103949",
+    "20261202175641",
+    CURRENT_MIGRATION_HEAD,
+})
 EXPORT_AUTHORIZATION = f"AUTHORIZED_STAGING_EXPORT:{PROJECT_REF}"
 RESTORE_AUTHORIZATION = "AUTHORIZED_DISPOSABLE_LOCAL_RESTORE"
 PRIVATE_BUCKETS = ("briefings", "profile-images")
@@ -343,7 +350,7 @@ def verify_checkpoint(root: Path) -> dict:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if manifest.get("project_ref") != PROJECT_REF or manifest.get("project_name") != PROJECT_NAME:
         raise CheckpointError("Checkpoint identity is not NayThit staging")
-    if manifest.get("migration_head") != "20261125151816":
+    if manifest.get("migration_head") not in REVIEWED_CHECKPOINT_HEADS:
         raise CheckpointError("Checkpoint migration head is unexpected")
     files = manifest.get("files")
     if not isinstance(files, dict):
